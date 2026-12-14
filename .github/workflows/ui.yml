@@ -1,0 +1,53 @@
+name: ui-deneme
+on:
+  push:
+    branches: [ui-deneme-gecici]
+permissions:
+  contents: write
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: ipks, POSTGRES_PASSWORD: ipks, POSTGRES_DB: ipks }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      IPKS_DB_DSN: postgres://ipks:ipks@localhost:5432/ipks?sslmode=disable
+      IPKS_JWT_SECRET: yalnizca-ci-icin
+      ADMIN_PASS: Gecici-CI-Parola-123!
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: backend/go.mod, cache-dependency-path: backend/go.sum }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Veritabanı ve sunucular
+        run: |
+          for f in backend/migrations/*.up.sql; do psql "$IPKS_DB_DSN" -v ON_ERROR_STOP=1 -q -f "$f"; done
+          cd backend
+          export IPKS_BOOTSTRAP_ADMIN_PASSWORD="$ADMIN_PASS"
+          go run ./cmd/api -seed
+          go build -o /tmp/api ./cmd/api
+          /tmp/api > /tmp/api.log 2>&1 &
+          cd ../frontend && npm ci && (npx vite > /tmp/vite.log 2>&1 &)
+          sleep 8
+          psql "$IPKS_DB_DSN" -v ON_ERROR_STOP=1 -c "
+            WITH p AS (INSERT INTO projects (code,name) VALUES ('DENEME','Deneme Projesi') RETURNING id)
+            INSERT INTO project_survey_items (project_id,kategori,tanim,birim,miktar,birim_fiyat)
+            SELECT id,'Kaba Yapı - Temel','eski gizli kalem '||g,'m²',2.344,1000 FROM p, generate_series(1,2) g;"
+      - name: Tarayıcı denemesi
+        run: |
+          pip install -q openpyxl
+          python e2e/data.py
+          npm i --no-save --prefix e2e playwright@1
+          npx --prefix e2e playwright install --with-deps chromium
+          node e2e/ui.mjs
+      - if: always()
+        run: tail -20 /tmp/api.log || true
+      - name: Ekran görüntülerini geçici dala yaz
+        if: always()
+        run: |
+          git config user.name ci && git config user.email ci@users.noreply.github.com
+          git add -f e2e/ekran && git commit -qm "ekran görüntüleri" && git push -q
