@@ -62,6 +62,12 @@ type Contract struct {
 	StopajPct      float64 `json:"stopaj_pct"`       // gelir/kurumlar vergisi stopajı (%)
 	DamgaPct       float64 `json:"damga_pct"`        // damga vergisi (%)
 	TeminatPct     float64 `json:"teminat_pct"`      // geçici kabul/teminat kesintisi (%)
+
+	// Muafiyetler proje tanımından yönetilir; bu uçta salt okunurdur.
+	KdvMuaf          bool   `json:"kdv_muaf"`
+	StopajMuaf       bool   `json:"stopaj_muaf"`
+	DamgaMuaf        bool   `json:"damga_muaf"`
+	MuafiyetAciklama string `json:"muafiyet_aciklama"`
 }
 
 var validIsTuru = map[string]bool{"yapim": true, "hizmet": true, "kiralama": true, "diger": true}
@@ -91,7 +97,8 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		       TO_CHAR(c.updated_at,'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
 		       c.is_locked, COALESCE(u.full_name,''),
 		       c.is_turu, c.kdv_pct::float8, c.kdv_tevkifat_pct::float8,
-		       c.stopaj_pct::float8, c.damga_pct::float8, c.teminat_pct::float8
+		       c.stopaj_pct::float8, c.damga_pct::float8, c.teminat_pct::float8,
+		       c.kdv_muaf, c.stopaj_muaf, c.damga_muaf, c.muafiyet_aciklama
 		FROM project_main_contracts c
 		LEFT JOIN users u ON u.id = c.updated_by
 		WHERE c.project_id=$1`, pid).
@@ -106,7 +113,8 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 			&c.SgkIsYeriNo,
 			&c.UpdatedAt,
 			&c.IsLocked, &c.UpdatedByName,
-			&c.IsTuru, &c.KdvPct, &c.KdvTevkifatPct, &c.StopajPct, &c.DamgaPct, &c.TeminatPct)
+			&c.IsTuru, &c.KdvPct, &c.KdvTevkifatPct, &c.StopajPct, &c.DamgaPct, &c.TeminatPct,
+			&c.KdvMuaf, &c.StopajMuaf, &c.DamgaMuaf, &c.MuafiyetAciklama)
 
 	if err == pgx.ErrNoRows {
 		httpx.Error(w, r, http.StatusNotFound, httpx.CodeNotFound, "Ana sözleşme henüz girilmemiş.", nil)
@@ -232,6 +240,9 @@ func (h *Handler) Upsert(w http.ResponseWriter, r *http.Request) {
 		    stopaj_pct               = EXCLUDED.stopaj_pct,
 		    damga_pct                = EXCLUDED.damga_pct,
 		    teminat_pct              = EXCLUDED.teminat_pct,
+		    kdv_muaf                 = project_main_contracts.kdv_muaf AND EXCLUDED.kdv_pct = 0,
+		    stopaj_muaf              = project_main_contracts.stopaj_muaf AND EXCLUDED.stopaj_pct = 0,
+		    damga_muaf               = project_main_contracts.damga_muaf AND EXCLUDED.damga_pct = 0,
 		    updated_by              = EXCLUDED.updated_by,
 		    is_locked                = TRUE,
 		    updated_at               = NOW()

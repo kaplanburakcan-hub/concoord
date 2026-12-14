@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, apiFetchBlob, RequestError, describeLoadError } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
 import { useProjects } from "../../projects/ProjectContext";
+import { projeNoktasi } from "../../lib/konum";
 import { apiWithOfflineFallback } from "../../offline/queue";
 import { DR_STATUS_LABEL, DR_STATUS_STYLE, formatDateTR } from "./DailyReportsPage";
 import PdfPreviewModal from "../../components/PdfPreviewModal";
@@ -390,32 +391,40 @@ export default function DailyReportFormPage() {
   async function prefillWeather() {
     if (!pid) return;
     setErr(null);
+    // Öncelik projenin tanımlı konumu; proje konumu yoksa cihaz konumu.
+    const proje = current ? await projeNoktasi(current) : null;
+    if (proje) {
+      await havaDoldur(proje.lat, proje.lon);
+      return;
+    }
     if (!("geolocation" in navigator)) {
-      setErr("Cihaz konumu alınamıyor; hava alanlarını elle doldurun.");
+      setErr("Proje konumu tanımlı değil ve cihaz konumu alınamıyor; hava alanlarını elle doldurun.");
       return;
     }
     navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const r = await api<{ weather: { condition: string; temperature_min?: number; temperature_max?: number;
-            wind_kph?: number; precipitation_mm?: number; source?: string } }>(
-            `/projects/${pid}/daily-reports/weather?date=${reportDate}&lat=${pos.coords.latitude.toFixed(4)}&lng=${pos.coords.longitude.toFixed(4)}`,
-            { projectId: pid }
-          );
-          setCondition(r.weather.condition);
-          setWindKph(r.weather.wind_kph);
-          setPrecipMM(r.weather.precipitation_mm);
-          setWeatherSource(r.weather.source ?? "manual");
-          setWeatherHintDismissed(false);
-          if (r.weather.temperature_min != null) setTempMin(String(r.weather.temperature_min));
-          if (r.weather.temperature_max != null) setTempMax(String(r.weather.temperature_max));
-          setInfo("Hava durumu ön dolduruldu; kaydetmeden önce kontrol edin.");
-        } catch (e) {
-          setErr(e instanceof RequestError ? e.message : "Hava durumu alınamadı; elle doldurun.");
-        }
-      },
-      () => setErr("Konum izni verilmedi; hava alanlarını elle doldurun.")
+      (pos) => havaDoldur(pos.coords.latitude, pos.coords.longitude),
+      () => setErr("Proje konumu tanımlı değil ve konum izni verilmedi; hava alanlarını elle doldurun.")
     );
+  }
+
+  async function havaDoldur(lat: number, lon: number) {
+    try {
+      const r = await api<{ weather: { condition: string; temperature_min?: number; temperature_max?: number;
+        wind_kph?: number; precipitation_mm?: number; source?: string } }>(
+        `/projects/${pid}/daily-reports/weather?date=${reportDate}&lat=${lat.toFixed(4)}&lng=${lon.toFixed(4)}`,
+        { projectId: pid! }
+      );
+      setCondition(r.weather.condition);
+      setWindKph(r.weather.wind_kph);
+      setPrecipMM(r.weather.precipitation_mm);
+      setWeatherSource(r.weather.source ?? "manual");
+      setWeatherHintDismissed(false);
+      if (r.weather.temperature_min != null) setTempMin(String(r.weather.temperature_min));
+      if (r.weather.temperature_max != null) setTempMax(String(r.weather.temperature_max));
+      setInfo("Hava durumu ön dolduruldu; kaydetmeden önce kontrol edin.");
+    } catch (e) {
+      setErr(e instanceof RequestError ? e.message : "Hava durumu alınamadı; elle doldurun.");
+    }
   }
 
   if (!pid) return <p className="text-beton-400 text-sm">Önce üst bardan bir proje seçin.</p>;

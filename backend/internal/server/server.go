@@ -290,6 +290,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			// Tekil proje (proje kapsamlı izinler; projectID URL'den çözülür).
 			pr.With(mw.RequirePermission("projects.view")).Get("/projects/{projectID}", projectH.GetProject)
 			pr.With(mw.RequirePermission("projects.edit")).Patch("/projects/{projectID}", projectH.UpdateProject)
+			pr.With(mw.RequirePermission("contracts.edit_main")).Put("/projects/{projectID}/tax-info", projectH.PutTaxInfo)
 			pr.With(mw.RequirePermission("projects.delete")).Delete("/projects/{projectID}", projectH.DeleteProject)
 
 			// Milestone'lar (görüntüleme: projects.view; değişiklik: projects.edit)
