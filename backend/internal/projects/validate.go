@@ -14,6 +14,9 @@ var MilestoneStatuses = map[string]bool{
 	"Planned": true, "InProgress": true, "Completed": true, "Delayed": true,
 }
 
+// ContractCurrencies — proje tanımında seçilebilen sözleşme para birimleri.
+var ContractCurrencies = map[string]bool{"TRY": true, "EUR": true, "USD": true}
+
 // ActiveExtra — statü "Active" olduğunda künyede zorunlu olan ek alanlar.
 type ActiveExtra struct {
 	SiteHandoverDate string // yer teslim / iş başı tarihi (YYYY-MM-DD)

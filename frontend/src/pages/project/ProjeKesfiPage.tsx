@@ -532,7 +532,7 @@ export default function ProjeKesfiPage() {
               <button onClick={() => doImport(pendingFile, "append")}
                 className="rounded-md border border-beton-700 px-3 py-1.5 text-beton-100">Üzerine ekle</button>
               <button onClick={() => doImport(pendingFile, "replace")}
-                className="rounded-md bg-red-600 px-3 py-1.5 font-medium text-white">Mevcutları sil ve yükle</button>
+                className="rounded-md bg-red-600 px-3 py-1.5 font-medium text-white-solid">Mevcutları sil ve yükle</button>
             </div>
           </div>
         </div>

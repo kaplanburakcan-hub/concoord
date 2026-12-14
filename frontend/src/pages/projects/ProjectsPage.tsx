@@ -1,6 +1,12 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "../../api/client";
+import { api, RequestError } from "../../api/client";
+import LocationFields, { type Konum } from "../../components/LocationFields";
+import MoneyInput from "../../components/MoneyInput";
+import TaxFields, { BOS_VERGI, vergiGovdesi, type Vergi } from "../../components/TaxFields";
+import { TURKIYE } from "../../lib/countries";
+import { konumMetni } from "../../lib/konum";
+import { trToNumber } from "../../lib/money";
 import { useAuth } from "../../auth/AuthContext";
 import { useProjects, type Project } from "../ProjectContext";
 
@@ -121,10 +127,19 @@ export default function ProjectsPage() {
   );
 }
 
+const PARA_BIRIMLERI = ["TRY", "EUR", "USD"];
+
+const inputCls =
+  "w-full rounded-md bg-beton-950 border border-beton-800 px-3 py-1.5 text-sm text-beton-200 outline-none focus:border-emniyet-500";
+
 function NewProjectForm({ onCreated }: { onCreated: (id: string) => void }) {
-  const [f, setF] = useState({ code: "", name: "", client_name: "", location: "", currency: "TRY" });
-  // Tutar alanları metin olarak tutulur; boşsa gönderilmez (backend *float64 bekler).
+  const [f, setF] = useState({ code: "", name: "", client_name: "", currency: "TRY" });
+  const [konum, setKonum] = useState<Konum>({ ulke: TURKIYE, il: "", ilce: "" });
+  // Tutar alanları binlik ayraçlı metin olarak tutulur; boşsa gönderilmez.
   const [amounts, setAmounts] = useState({ contract_amount: "", budget_total: "" });
+  const [vergi, setVergi] = useState<Vergi>(BOS_VERGI);
+  // Vergi alanlarına hiç dokunulmadıysa Ana Sözleşme kaydı açılmaz.
+  const [vergiDegisti, setVergiDegisti] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -132,13 +147,22 @@ function NewProjectForm({ onCreated }: { onCreated: (id: string) => void }) {
     setErr(null);
     setBusy(true);
     try {
-      const body: Record<string, unknown> = { ...f };
-      if (amounts.contract_amount.trim() !== "") body.contract_amount = Number(amounts.contract_amount);
-      if (amounts.budget_total.trim() !== "") body.budget_total = Number(amounts.budget_total);
+      const body: Record<string, unknown> = {
+        ...f,
+        ulke: konum.ulke,
+        il: konum.il.trim(),
+        ilce: konum.ilce,
+        location: konumMetni(konum.ulke, konum.il.trim(), konum.ilce),
+      };
+      if (amounts.contract_amount !== "") body.contract_amount = trToNumber(amounts.contract_amount);
+      if (amounts.budget_total !== "") body.budget_total = trToNumber(amounts.budget_total);
+      if (vergiDegisti) body.vergi = vergiGovdesi(vergi);
       const res = await api<{ project: Project }>("/projects", { method: "POST", body });
       onCreated(res.project.id);
-    } catch {
-      setErr("Oluşturulamadı — kodun benzersiz olduğundan emin olun.");
+    } catch (e) {
+      setErr(e instanceof RequestError && e.api?.details
+        ? `Oluşturulamadı — ${Object.entries(e.api.details as Record<string, string>).map(([k, v]) => `${k}: ${v}`).join(", ")}`
+        : "Oluşturulamadı — kodun benzersiz olduğundan emin olun.");
     } finally {
       setBusy(false);
     }
@@ -148,8 +172,6 @@ function NewProjectForm({ onCreated }: { onCreated: (id: string) => void }) {
     ["code", "Proje kodu"],
     ["name", "Proje adı"],
     ["client_name", "İşveren"],
-    ["location", "Lokasyon"],
-    ["currency", "Para birimi"],
   ];
 
   return (
@@ -157,35 +179,27 @@ function NewProjectForm({ onCreated }: { onCreated: (id: string) => void }) {
       {fields.map(([k, label]) => (
         <div key={k}>
           <label className="block text-xs text-beton-400 mb-1">{label}</label>
-          <input
-            value={f[k]}
-            onChange={(e) => setF({ ...f, [k]: e.target.value })}
-            className="w-full rounded-md bg-beton-950 border border-beton-800 px-3 py-1.5 text-sm text-beton-200 outline-none focus:border-emniyet-500"
-          />
+          <input data-testid={k} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} className={inputCls} />
         </div>
       ))}
+      <LocationFields value={konum} onChange={setKonum} />
+      <div>
+        <label className="block text-xs text-beton-400 mb-1">Sözleşme para birimi</label>
+        <select data-testid="currency" value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })} className={inputCls}>
+          {PARA_BIRIMLERI.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+      </div>
       <div>
         <label className="block text-xs text-beton-400 mb-1">Sözleşme bedeli</label>
-        <input
-          type="number"
-          min="0"
-          step="any"
-          value={amounts.contract_amount}
-          onChange={(e) => setAmounts({ ...amounts, contract_amount: e.target.value })}
-          className="w-full rounded-md bg-beton-950 border border-beton-800 px-3 py-1.5 text-sm text-beton-200 outline-none focus:border-emniyet-500"
-        />
+        <MoneyInput testId="contract_amount" className={inputCls} value={amounts.contract_amount}
+          onChange={(v) => setAmounts((a) => ({ ...a, contract_amount: v }))} />
       </div>
       <div>
         <label className="block text-xs text-beton-400 mb-1">Yapım bütçesi</label>
-        <input
-          type="number"
-          min="0"
-          step="any"
-          value={amounts.budget_total}
-          onChange={(e) => setAmounts({ ...amounts, budget_total: e.target.value })}
-          className="w-full rounded-md bg-beton-950 border border-beton-800 px-3 py-1.5 text-sm text-beton-200 outline-none focus:border-emniyet-500"
-        />
+        <MoneyInput testId="budget_total" className={inputCls} value={amounts.budget_total}
+          onChange={(v) => setAmounts((a) => ({ ...a, budget_total: v }))} />
       </div>
+      <TaxFields value={vergi} onChange={(v) => { setVergi(v); setVergiDegisti(true); }} />
       {err && <p className="sm:col-span-2 text-sm text-red-400">{err}</p>}
       <div className="sm:col-span-2">
         <button

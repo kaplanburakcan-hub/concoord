@@ -6,7 +6,8 @@ import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
 import markerIcon from "leaflet/dist/images/marker-icon.png";
 import markerShadow from "leaflet/dist/images/marker-shadow.png";
 import { api } from "../../api/client";
-import { useProjects } from "../ProjectContext";
+import { useProjects, type Project } from "../ProjectContext";
+import { koordinatAyikla, projeNoktasi, type Nokta } from "../../lib/konum";
 
 // Leaflet'in varsayılan marker ikon URL'leri paket-göreli yollara dayanır ve
 // Vite gibi bundler'larda kırılır (bilinen bir Leaflet+bundler sorunu) —
@@ -22,7 +23,7 @@ type Geofence = {
 const TURKIYE_CENTER: [number, number] = [39.0, 35.0];
 
 export default function GeofencePage() {
-  const { current } = useProjects();
+  const { current, loading: projelerYukleniyor } = useProjects();
   const [list, setList] = useState<Geofence[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -43,7 +44,7 @@ export default function GeofencePage() {
     }
   }
 
-  if (!current) return <div className="p-8 text-beton-400">Proje seçilmedi.</div>;
+  if (!current) return <div className="p-8 text-beton-400">{projelerYukleniyor ? "Yükleniyor…" : "Proje seçilmedi."}</div>;
 
   return (
     <div>
@@ -62,7 +63,7 @@ export default function GeofencePage() {
       </p>
 
       {showForm && (
-        <NewGeofenceForm projectId={current.id} onCreated={() => { setShowForm(false); load(); }} />
+        <NewGeofenceForm key={current.id} project={current} onCreated={() => { setShowForm(false); load(); }} />
       )}
 
       <div className="mt-4 flex flex-col gap-2.5">
@@ -101,45 +102,80 @@ export default function GeofencePage() {
   );
 }
 
-function NewGeofenceForm({ projectId, onCreated }: { projectId: string; onCreated: () => void }) {
+const inputCls =
+  "w-full rounded-md bg-beton-950 border border-beton-800 px-3 py-1.5 text-sm text-beton-200 outline-none focus:border-emniyet-500";
+
+function NewGeofenceForm({ project, onCreated }: { project: Project; onCreated: () => void }) {
   const [name, setName] = useState("");
   const [radius, setRadius] = useState(300);
-  const [center, setCenter] = useState<[number, number] | null>(null);
+  const [center, setCenter] = useState<Nokta | null>(null);
+  const [yapistir, setYapistir] = useState("");
+  const [yapistirHata, setYapistirHata] = useState<string | null>(null);
+  // Haritanın ve dış bağlantının açılacağı yer: projenin konumu.
+  const [projeYeri, setProjeYeri] = useState<Nokta | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstance = useRef<L.Map | null>(null);
-  const markerInstance = useRef<L.Marker | null>(null);
+  const katman = useRef<L.LayerGroup | null>(null);
 
   useEffect(() => {
     if (!mapRef.current || mapInstance.current) return;
     const map = L.map(mapRef.current).setView(TURKIYE_CENTER, 6);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> katkıda bulunanlar',
       maxZoom: 19,
     }).addTo(map);
+    katman.current = L.layerGroup().addTo(map);
     map.on("click", (e: L.LeafletMouseEvent) => {
-      const { lat, lng } = e.latlng;
-      setCenter([lat, lng]);
-      if (markerInstance.current) markerInstance.current.setLatLng([lat, lng]);
-      else markerInstance.current = L.marker([lat, lng]).addTo(map);
+      const p = e.latlng.wrap();
+      setCenter({ lat: p.lat, lon: p.lng });
     });
     mapInstance.current = map;
-    // Yalnızca haritayı yönetenin konumuna yaklaştırmak için — bir kayıt
-    // OLUŞTURMAZ, salt bir başlangıç görünümü kolaylığıdır.
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => map.setView([pos.coords.latitude, pos.coords.longitude], 16),
-        () => {},
-        { timeout: 5000 }
-      );
-    }
+    // Kutu boyutu sonradan değişirse Leaflet gri/eksik karo bırakır.
+    const gozlemci = new ResizeObserver(() => map.invalidateSize());
+    gozlemci.observe(mapRef.current);
     return () => {
+      gozlemci.disconnect();
       map.remove();
       mapInstance.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    let iptal = false;
+    projeNoktasi(project).then((p) => {
+      if (iptal || !p) return;
+      setProjeYeri(p);
+      mapInstance.current?.setView([p.lat, p.lon], project.enlem != null ? 16 : 13);
+    });
+    return () => { iptal = true; };
+  }, [project]);
+
+  useEffect(() => {
+    const grup = katman.current;
+    if (!grup) return;
+    grup.clearLayers();
+    if (!center) return;
+    L.marker([center.lat, center.lon]).addTo(grup);
+    L.circle([center.lat, center.lon], { radius, interactive: false }).addTo(grup);
+  }, [center, radius]);
+
+  function ayikla(metin: string) {
+    setYapistir(metin);
+    setYapistirHata(null);
+    if (!metin.trim()) return;
+    const p = koordinatAyikla(metin);
+    if (!p) {
+      setYapistirHata(/goo\.gl|maps\.app/.test(metin)
+        ? "Kısa paylaşım bağlantısından konum okunamıyor. Haritada noktaya sağ tıklayıp koordinatı kopyalayın."
+        : "Koordinat bulunamadı. Örnek: 39.92077, 32.85411");
+      return;
+    }
+    setCenter(p);
+    mapInstance.current?.setView([p.lat, p.lon], 17);
+  }
 
   async function submit() {
     setErr(null);
@@ -148,14 +184,14 @@ function NewGeofenceForm({ projectId, onCreated }: { projectId: string; onCreate
       return;
     }
     if (!center) {
-      setErr("Haritada bir merkez seçin.");
+      setErr("Bir merkez noktası seçin.");
       return;
     }
     setBusy(true);
     try {
-      await api(`/projects/${projectId}/geofences`, {
-        method: "POST", projectId,
-        body: { name: name.trim(), center_lat: center[0], center_lng: center[1], radius_m: radius },
+      await api(`/projects/${project.id}/geofences`, {
+        method: "POST", projectId: project.id,
+        body: { name: name.trim(), center_lat: center.lat, center_lng: center.lon, radius_m: radius },
       });
       onCreated();
     } catch {
@@ -165,33 +201,50 @@ function NewGeofenceForm({ projectId, onCreated }: { projectId: string; onCreate
     }
   }
 
+  const googleUrl = projeYeri
+    ? `https://www.google.com/maps/@${projeYeri.lat},${projeYeri.lon},16z`
+    : "https://www.google.com/maps";
+
   return (
     <div className="mt-4 rounded-lg border border-beton-800 bg-beton-900 p-4">
       <div className="grid gap-3 sm:grid-cols-2 mb-3">
         <div>
           <label className="block text-xs text-beton-400 mb-1">Sınır Adı</label>
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Örn: Ana Giriş"
-            className="w-full rounded-md bg-beton-950 border border-beton-800 px-3 py-1.5 text-sm text-beton-200 outline-none focus:border-emniyet-500"
-          />
+          <input data-testid="sinir-adi" value={name} onChange={(e) => setName(e.target.value)} placeholder="Örn: Ana Giriş" className={inputCls} />
         </div>
         <div>
           <label className="block text-xs text-beton-400 mb-1">Yarıçap (metre)</label>
-          <input
-            type="number" min={50} max={2000}
-            value={radius}
-            onChange={(e) => setRadius(Number(e.target.value))}
-            className="w-full rounded-md bg-beton-950 border border-beton-800 px-3 py-1.5 text-sm text-beton-200 outline-none focus:border-emniyet-500"
-          />
+          <input type="number" min={50} max={2000} value={radius} onChange={(e) => setRadius(Number(e.target.value))} className={inputCls} />
         </div>
       </div>
-      <p className="text-xs text-beton-400 mb-2">Haritada şantiye merkezine tıklayın.</p>
-      <div ref={mapRef} className="w-full h-72 rounded-lg overflow-hidden border border-beton-800" />
+
+      <div className="rounded-md border border-beton-800 p-3 mb-3">
+        <p className="text-sm text-beton-200 font-medium">Konumu Google Haritalar'dan seçin</p>
+        <ol className="mt-1 text-xs text-beton-400 list-decimal list-inside space-y-0.5">
+          <li>Google Haritalar'ı açın ve şantiyeyi bulun.</li>
+          <li>Noktaya sağ tıklayın, en üstteki koordinata tıklayarak kopyalayın.</li>
+          <li>Buraya dönüp aşağıdaki kutuya yapıştırın.</li>
+        </ol>
+        <div className="mt-2 flex flex-col sm:flex-row gap-2">
+          <a href={googleUrl} target="_blank" rel="noopener noreferrer"
+            className="shrink-0 rounded-md border border-beton-800 px-3 py-1.5 text-sm text-beton-200 hover:border-emniyet-500 text-center">
+            Google Haritalar'da aç ↗
+          </a>
+          <input data-testid="koordinat-yapistir" value={yapistir} onChange={(e) => ayikla(e.target.value)}
+            placeholder="Koordinatı ya da harita bağlantısını yapıştırın" className={inputCls} />
+        </div>
+        {yapistirHata && <p className="mt-1 text-xs text-red-400">{yapistirHata}</p>}
+      </div>
+
+      <p className="text-xs text-beton-400 mb-2">Ya da aşağıdaki haritada şantiye merkezine tıklayın.</p>
+      <div ref={mapRef} className="relative z-0 isolate w-full h-80 rounded-lg overflow-hidden border border-beton-800" />
       {center && (
         <p className="mt-2 text-xs font-mono text-beton-400">
-          Seçilen merkez: {center[0].toFixed(5)}, {center[1].toFixed(5)}
+          Seçilen merkez: {center.lat.toFixed(5)}, {center.lon.toFixed(5)} ·{" "}
+          <a className="underline" target="_blank" rel="noopener noreferrer"
+            href={`https://www.google.com/maps/search/?api=1&query=${center.lat},${center.lon}`}>
+            Google Haritalar'da kontrol et
+          </a>
         </p>
       )}
       {err && <p className="mt-2 text-sm text-red-400">{err}</p>}
