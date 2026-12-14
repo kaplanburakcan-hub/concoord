@@ -326,17 +326,17 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
           {projects.length > 0 && (
             <label
-              className="flex items-center gap-2 rounded-[10px] px-3 py-2 border cursor-pointer"
+              className="flex min-w-0 items-center gap-2 rounded-[10px] px-3 py-2 border cursor-pointer"
               style={{ background: "rgba(255,255,255,.06)", borderColor: "var(--chrome-border)" }}
               title="Aktif proje"
             >
-              <span className="text-[11.5px] font-medium" style={{ color: "var(--group-accent)" }}>
+              <span className="shrink-0 whitespace-nowrap text-[11.5px] font-medium" style={{ color: "var(--group-accent)" }}>
                 {current?.code ?? "PROJE"}
               </span>
               <select
                 value={current?.id ?? ""}
                 onChange={(e) => select(e.target.value || null)}
-                className="bg-transparent border-0 outline-none text-[13px] max-w-[220px] cursor-pointer"
+                className="min-w-0 w-full max-w-[220px] truncate bg-transparent border-0 outline-none text-[13px] cursor-pointer"
                 style={{ color: "var(--chrome-text)" }}
               >
                 {projects.map((p) => (
