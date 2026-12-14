@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ipks/ipks/backend/internal/audit"
@@ -40,7 +41,7 @@ func TestBulkDeleteAndReplaceImport(t *testing.T) {
 		}
 		return id
 	}
-	pid, other := newProject("TEST-KESIF-1"), newProject("TEST-KESIF-2")
+	pid, other := newProject("TEST-KESIF-"+uuid.NewString()), newProject("TEST-KESIF-"+uuid.NewString())
 	for _, p := range []string{pid, pid, other} {
 		if _, err := pool.Exec(ctx, `INSERT INTO project_survey_items (project_id, kategori, tanim)
 			VALUES ($1, 'Kaba Yapı', 'eski')`, p); err != nil {
