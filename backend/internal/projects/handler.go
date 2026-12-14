@@ -175,6 +175,10 @@ func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
 		httpx.ValidationFailed(w, r, map[string]string{"accent_color": "geçerli bir hex renk kodu girin (#RRGGBB)"})
 		return
 	}
+	if fields := ValidateAmounts(req.BudgetTotal, req.ContractAmount); len(fields) > 0 {
+		httpx.ValidationFailed(w, r, fields)
+		return
+	}
 
 	uid, _ := auth.UserIDFrom(r.Context())
 
@@ -203,6 +207,13 @@ func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.log.Error("proje oluşturma", "err", err)
+		httpx.Internal(w, r)
+		return
+	}
+
+	// Künye sözleşme bedeli → Ana Sözleşme kaydıyla eşitle.
+	if err := syncMainContractAmount(r.Context(), tx, p.ID, p.ContractAmount, p.Currency, uid); err != nil {
+		h.log.Error("ana sözleşme eşitleme (oluşturma)", "err", err)
 		httpx.Internal(w, r)
 		return
 	}
@@ -362,6 +373,10 @@ func (h *Handler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 	if req.ContractAmount != nil {
 		contractAmount = req.ContractAmount
 	}
+	if fields := ValidateAmounts(budget, contractAmount); len(fields) > 0 {
+		httpx.ValidationFailed(w, r, fields)
+		return
+	}
 	accentColor := before.AccentColor
 	if req.AccentColor != nil {
 		trimmed := strings.TrimSpace(*req.AccentColor)
@@ -454,6 +469,14 @@ func (h *Handler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r)
 		return
 	}
+	// Künye sözleşme bedeli → Ana Sözleşme kaydıyla eşitle.
+	uidU, _ := auth.UserIDFrom(r.Context())
+	if err := syncMainContractAmount(r.Context(), tx, pid, after.ContractAmount, after.Currency, uidU); err != nil {
+		h.log.Error("ana sözleşme eşitleme (güncelleme)", "err", err)
+		httpx.Internal(w, r)
+		return
+	}
+
 	m := audit.MetaFrom(r.Context())
 	if err := h.rec.RecordTx(r.Context(), tx, audit.Entry{
 		ActorID: m.ActorID, Entity: "projects", EntityID: pid.String(), Action: audit.ActionUpdate,

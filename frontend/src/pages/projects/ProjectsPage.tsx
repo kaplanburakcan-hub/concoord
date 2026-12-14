@@ -123,6 +123,8 @@ export default function ProjectsPage() {
 
 function NewProjectForm({ onCreated }: { onCreated: (id: string) => void }) {
   const [f, setF] = useState({ code: "", name: "", client_name: "", location: "", currency: "TRY" });
+  // Tutar alanları metin olarak tutulur; boşsa gönderilmez (backend *float64 bekler).
+  const [amounts, setAmounts] = useState({ contract_amount: "", budget_total: "" });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -130,7 +132,10 @@ function NewProjectForm({ onCreated }: { onCreated: (id: string) => void }) {
     setErr(null);
     setBusy(true);
     try {
-      const res = await api<{ project: Project }>("/projects", { method: "POST", body: f });
+      const body: Record<string, unknown> = { ...f };
+      if (amounts.contract_amount.trim() !== "") body.contract_amount = Number(amounts.contract_amount);
+      if (amounts.budget_total.trim() !== "") body.budget_total = Number(amounts.budget_total);
+      const res = await api<{ project: Project }>("/projects", { method: "POST", body });
       onCreated(res.project.id);
     } catch {
       setErr("Oluşturulamadı — kodun benzersiz olduğundan emin olun.");
@@ -159,6 +164,28 @@ function NewProjectForm({ onCreated }: { onCreated: (id: string) => void }) {
           />
         </div>
       ))}
+      <div>
+        <label className="block text-xs text-beton-400 mb-1">Sözleşme bedeli</label>
+        <input
+          type="number"
+          min="0"
+          step="any"
+          value={amounts.contract_amount}
+          onChange={(e) => setAmounts({ ...amounts, contract_amount: e.target.value })}
+          className="w-full rounded-md bg-beton-950 border border-beton-800 px-3 py-1.5 text-sm text-beton-200 outline-none focus:border-emniyet-500"
+        />
+      </div>
+      <div>
+        <label className="block text-xs text-beton-400 mb-1">Yapım bütçesi</label>
+        <input
+          type="number"
+          min="0"
+          step="any"
+          value={amounts.budget_total}
+          onChange={(e) => setAmounts({ ...amounts, budget_total: e.target.value })}
+          className="w-full rounded-md bg-beton-950 border border-beton-800 px-3 py-1.5 text-sm text-beton-200 outline-none focus:border-emniyet-500"
+        />
+      </div>
       {err && <p className="sm:col-span-2 text-sm text-red-400">{err}</p>}
       <div className="sm:col-span-2">
         <button

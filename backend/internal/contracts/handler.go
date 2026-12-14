@@ -183,8 +183,15 @@ func (h *Handler) Upsert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	tx, err := h.db.Begin(r.Context())
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	defer tx.Rollback(r.Context())
+
 	var id string
-	err = h.db.QueryRow(r.Context(), `
+	err = tx.QueryRow(r.Context(), `
 		INSERT INTO project_main_contracts (
 		    project_id, isveren_adi, yuklenici_adi, yuklenici_proje_sorumlusu,
 		    sozlesme_turu, fiyat_farki_var, fiyat_farki_formulu,
@@ -241,6 +248,19 @@ func (h *Handler) Upsert(w http.ResponseWriter, r *http.Request) {
 	).Scan(&id)
 
 	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+
+	// Ana Sözleşme götürü bedeli → künye Sözleşme Bedeli (projects.contract_amount)
+	// ile eşitle. Birim fiyatlı sözleşmede bedel boştur; künye de boşalır.
+	if _, err := tx.Exec(r.Context(),
+		`UPDATE projects SET contract_amount=$2 WHERE id=$1 AND deleted_at IS NULL`,
+		pid, body.SozlesmeBedeli); err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
 		httpx.Internal(w, r)
 		return
 	}

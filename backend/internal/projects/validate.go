@@ -51,6 +51,19 @@ func ValidateProject(code, name, currency, status string, extra ActiveExtra) map
 	return f
 }
 
+// ValidateAmounts — künye tutarları (Yapım Bütçesi, Sözleşme Bedeli) boş
+// olabilir; girildiyse negatif olamaz. Boş map = geçerli.
+func ValidateAmounts(budget, contract *float64) map[string]string {
+	f := map[string]string{}
+	if budget != nil && *budget < 0 {
+		f["budget_total"] = "negatif olamaz"
+	}
+	if contract != nil && *contract < 0 {
+		f["contract_amount"] = "negatif olamaz"
+	}
+	return f
+}
+
 // ValidateMilestone — milestone alan doğrulaması.
 func ValidateMilestone(name, status string, weightPct *float64) map[string]string {
 	f := map[string]string{}
