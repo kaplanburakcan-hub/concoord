@@ -17,3 +17,26 @@ export function lineTotal(qty: number, unitPrice: number): number {
 export function sumMoney(amounts: number[]): number {
   return amounts.reduce((s, v) => s + Math.round(v * 100), 0) / 100;
 }
+
+// Tutar alanları: kullanıcı yazarken binlik ayraçlı gösterim (ör. "200.000"),
+// sunucuya gönderirken ayraçsız sayıya çevrilir. Number("200.000") JS'te noktayı
+// ondalık sanıp 200 döndürdüğü için ham Number() kullanılmamalı.
+export function formatTRAmount(raw: string): string {
+  const neg = /^\s*-/.test(raw) ? "-" : "";
+  const s = raw.replace(/[^\d,]/g, "");
+  const commaIdx = s.indexOf(",");
+  let intPart = commaIdx >= 0 ? s.slice(0, commaIdx) : s;
+  const decPart = commaIdx >= 0 ? s.slice(commaIdx + 1).replace(/,/g, "").slice(0, 2) : undefined;
+  intPart = intPart.replace(/^0+(?=\d)/, "").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  if (!intPart && decPart === undefined) return "";
+  return neg + (decPart !== undefined ? `${intPart || "0"},${decPart}` : intPart);
+}
+
+export function trToNumber(s: string): number {
+  return Number((s || "").replace(/\./g, "").replace(",", ".")) || 0;
+}
+
+// Sayısal değeri (ör. 1250000.5) giriş alanı metnine çevirir.
+export function amountToInput(v?: number | null): string {
+  return v == null ? "" : formatTRAmount(String(v).replace(".", ","));
+}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { useProjects } from "../projects/ProjectContext";
+import { konumMetni, projeNoktasi } from "../lib/konum";
 
 const AYLAR = [
   "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
@@ -24,19 +25,6 @@ type Weather = { tempC: number; code: number; humidity: number; windKmh: number 
 // sorgulanmasın diye modül seviyesinde (bileşen ömrünü aşan) önbelleklenir.
 const weatherCache = new Map<string, { data: Weather; at: number }>();
 const CACHE_MS = 20 * 60 * 1000;
-
-async function geocode(query: string): Promise<{ lat: number; lon: number } | null> {
-  try {
-    const res = await fetch(
-      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1&language=tr&format=json`
-    );
-    const j = await res.json();
-    const r = j?.results?.[0];
-    return r ? { lat: r.latitude, lon: r.longitude } : null;
-  } catch {
-    return null;
-  }
-}
 
 async function fetchWeather(lat: number, lon: number): Promise<Weather> {
   try {
@@ -145,7 +133,14 @@ export default function HeaderClock() {
   const { current } = useProjects();
   const [now, setNow] = useState(() => new Date());
   const [weather, setWeather] = useState<Weather>(null);
+  const ulke = current?.ulke ?? "";
+  const il = current?.il ?? "";
+  const ilce = current?.ilce ?? "";
+  const enlem = current?.enlem;
+  const boylam = current?.boylam;
   const location = current?.location?.trim() || "";
+  const konumAdi = il ? konumMetni(ulke, il, ilce) : location;
+  const anahtar = [ulke, il, ilce, enlem, boylam, il ? "" : location].join("|");
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
@@ -153,41 +148,40 @@ export default function HeaderClock() {
   }, []);
 
   useEffect(() => {
-    if (!location) {
-      setWeather(null);
-      return;
-    }
-    const cached = weatherCache.get(location);
+    // Proje değişince eski projenin havası ekranda kalmasın.
+    setWeather(null);
+    const cached = weatherCache.get(anahtar);
     if (cached && Date.now() - cached.at < CACHE_MS) {
       setWeather(cached.data);
       return;
     }
     let cancelled = false;
     (async () => {
-      const query = location.split("/")[0].trim() || location;
-      const geo = (await geocode(query)) ?? (await geocode(location));
+      const geo = await projeNoktasi({ ulke, il, ilce, enlem, boylam, location });
       if (!geo || cancelled) return;
       const w = await fetchWeather(geo.lat, geo.lon);
       if (cancelled) return;
-      weatherCache.set(location, { data: w, at: Date.now() });
+      weatherCache.set(anahtar, { data: w, at: Date.now() });
       setWeather(w);
     })();
     return () => {
       cancelled = true;
     };
-  }, [location]);
+    // anahtar, konumun tüm girdilerini içerir.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anahtar]);
 
   const { date, time } = fmt(now);
   const w = weather ? weatherIcon(weather.code) : null;
 
   return (
     <div
-      className="hidden sm:flex flex-1 min-w-0 items-center justify-center gap-4 py-1.5 rounded-[10px] px-4 border"
+      className="hidden md:flex flex-1 min-w-0 overflow-hidden items-center justify-center gap-4 py-1.5 rounded-[10px] px-4 border"
       style={{ background: "rgba(255,255,255,.05)", borderColor: "var(--chrome-border)" }}
     >
       {weather && w && (
         <>
-          <div className="flex items-center gap-2.5 shrink-0" title={`${current?.location ?? ""} · ${w.label}`}>
+          <div className="flex items-center gap-2.5 shrink-0" title={`${konumAdi} · ${w.label}`}>
             <span style={{ color: "var(--group-accent)", width: 24, height: 24, display: "block" }}>{w.icon}</span>
             <div className="flex flex-col gap-0.5 leading-none">
               <div className="flex items-baseline gap-1.5">

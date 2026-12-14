@@ -146,6 +146,13 @@ type createProjectReq struct {
 	ProjeTuru           *string  `json:"proje_turu"`
 	ToplamInsaatAlaniM2 *float64 `json:"toplam_insaat_alani_m2"`
 	KatBlokBilgisi      *string  `json:"kat_blok_bilgisi"`
+	Ulke                *string  `json:"ulke"`
+	Il                  *string  `json:"il"`
+	Ilce                *string  `json:"ilce"`
+	Enlem               *float64 `json:"enlem"`
+	Boylam              *float64 `json:"boylam"`
+	// Vergi — yalnızca kullanıcı vergi alanlarına dokunduysa gönderilir.
+	Vergi *VergiBilgisi `json:"vergi"`
 }
 
 func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
@@ -171,6 +178,16 @@ func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
 		httpx.ValidationFailed(w, r, fields)
 		return
 	}
+	if !ContractCurrencies[currency] {
+		httpx.ValidationFailed(w, r, map[string]string{"currency": "TRY, EUR veya USD olmalı"})
+		return
+	}
+	if req.Vergi != nil {
+		if fields := req.Vergi.Normalize(); len(fields) > 0 {
+			httpx.ValidationFailed(w, r, fields)
+			return
+		}
+	}
 	if req.AccentColor != nil && strings.TrimSpace(*req.AccentColor) != "" && !hexColorRe.MatchString(strings.TrimSpace(*req.AccentColor)) {
 		httpx.ValidationFailed(w, r, map[string]string{"accent_color": "geçerli bir hex renk kodu girin (#RRGGBB)"})
 		return
@@ -193,14 +210,16 @@ func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
 	err = scanProject(tx.QueryRow(r.Context(), `
 		INSERT INTO projects (code, name, location, client_name, budget_total, contract_amount, currency,
 			start_date, end_date, status, accent_color, site_handover_date, client_rep_name, site_manager_name,
-			proje_turu, toplam_insaat_alani_m2, kat_blok_bilgisi)
+			proje_turu, toplam_insaat_alani_m2, kat_blok_bilgisi, ulke, il, ilce, enlem, boylam)
 		VALUES ($1,$2,$3,$4,$5,$6,$7, NULLIF($8,'')::date, NULLIF($9,'')::date, $10, NULLIF($11,''),
-			NULLIF($12,'')::date, NULLIF($13,''), NULLIF($14,''), NULLIF($15,''), $16, NULLIF($17,''))
+			NULLIF($12,'')::date, NULLIF($13,''), NULLIF($14,''), NULLIF($15,''), $16, NULLIF($17,''),
+			NULLIF($18,''), NULLIF($19,''), NULLIF($20,''), $21, $22)
 		RETURNING `+projectCols,
 		req.Code, req.Name, req.Location, req.ClientName, req.BudgetTotal, req.ContractAmount, currency,
 		strDeref(req.StartDate), strDeref(req.EndDate), status, strDeref(req.AccentColor),
 		strDeref(req.SiteHandoverDate), strDeref(req.ClientRepName), strDeref(req.SiteManagerName),
-		strDeref(req.ProjeTuru), req.ToplamInsaatAlaniM2, strDeref(req.KatBlokBilgisi)), &p)
+		strDeref(req.ProjeTuru), req.ToplamInsaatAlaniM2, strDeref(req.KatBlokBilgisi),
+		strDeref(req.Ulke), strDeref(req.Il), strDeref(req.Ilce), req.Enlem, req.Boylam), &p)
 	if err != nil {
 		if isUniqueViolation(err) {
 			httpx.Error(w, r, http.StatusConflict, httpx.CodeConflict, "Bu proje kodu zaten kullanımda.", nil)
@@ -216,6 +235,14 @@ func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
 		h.log.Error("ana sözleşme eşitleme (oluşturma)", "err", err)
 		httpx.Internal(w, r)
 		return
+	}
+
+	if req.Vergi != nil {
+		if err := saveTaxInfo(r.Context(), tx, p.ID, *req.Vergi, p.Currency, uid); err != nil {
+			h.log.Error("vergi bilgisi (oluşturma)", "err", err)
+			httpx.Internal(w, r)
+			return
+		}
 	}
 
 	// Oluşturanı ProjectManager olarak projeye ekle → yeni projeyi yönetebilsin.
@@ -243,6 +270,10 @@ func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusCreated, map[string]interface{}{"project": p})
+
+	if hasMapLocation(p.Ulke, p.Il, p.Enlem, p.Boylam) {
+		go h.captureLocationMapOnce(p.ID, mapProvince(p.Ulke, p.Il), p.Enlem, p.Boylam, uid)
+	}
 }
 
 func (h *Handler) GetProject(w http.ResponseWriter, r *http.Request) {
@@ -329,6 +360,11 @@ func (h *Handler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 	currency := before.Currency
 	if req.Currency != nil && strings.TrimSpace(*req.Currency) != "" {
 		currency = strings.ToUpper(strings.TrimSpace(*req.Currency))
+	}
+	// Eski kayıtlardaki farklı para birimi korunabilir; yeni seçim üçüyle sınırlı.
+	if currency != before.Currency && !ContractCurrencies[currency] {
+		httpx.ValidationFailed(w, r, map[string]string{"currency": "TRY, EUR veya USD olmalı"})
+		return
 	}
 	status := before.Status
 	if req.Status != nil && *req.Status != "" {
@@ -446,6 +482,12 @@ func (h *Handler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 	if req.Boylam != nil {
 		boylam = req.Boylam
 	}
+	// İl/ülke değiştiyse ve yeni koordinat verilmediyse eski nokta geçersizdir.
+	konumDegisti := strDeref(ulke) != strDeref(before.Ulke) && !(isTurkey(ulke) && isTurkey(before.Ulke)) ||
+		strDeref(il) != strDeref(before.Il)
+	if konumDegisti && req.Enlem == nil && req.Boylam == nil {
+		enlem, boylam = nil, nil
+	}
 
 	var after projectDTO
 	err = scanProject(tx.QueryRow(r.Context(), `
@@ -491,16 +533,21 @@ func (h *Handler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]interface{}{"project": after})
-
-	// Konum bu güncellemeyle ilk kez anlamlı hale geldiyse (il ya da
-	// koordinat girildi) ve daha önce yakalanmış bir harita yoksa, statik
-	// harita görüntüsünü arka planda bir kez yakalayıp documents motoruna
-	// kaydeder — istek yanıtını bloklamaz, hata olursa yalnızca loglanır.
-	if after.Il != nil || (after.Enlem != nil && after.Boylam != nil) {
-		uid, _ := auth.UserIDFrom(r.Context())
-		go h.captureLocationMapOnce(pid, after.Il, after.Enlem, after.Boylam, uid)
+	// Konum ya da koordinat değiştiyse eski harita kaldırılıp yenisi
+	// arka planda yakalanır; değişmediyse ve harita yoksa bir kez üretilir.
+	mapStale := konumDegisti || !floatEq(before.Enlem, after.Enlem) || !floatEq(before.Boylam, after.Boylam)
+	if mapStale {
+		if _, err := h.pool.Exec(r.Context(), `
+			UPDATE documents SET deleted_at=now()
+			WHERE entity_type='project' AND entity_id=$1 AND doc_category=$2 AND deleted_at IS NULL`,
+			pid, locationMapCategory); err != nil {
+			h.log.Error("eski konum haritası kaldırılamadı", "err", err)
+		}
 	}
+	if hasMapLocation(after.Ulke, after.Il, after.Enlem, after.Boylam) {
+		go h.captureLocationMapOnce(pid, mapProvince(after.Ulke, after.Il), after.Enlem, after.Boylam, uidU)
+	}
+	httpx.JSON(w, http.StatusOK, map[string]interface{}{"project": after})
 }
 
 func (h *Handler) DeleteProject(w http.ResponseWriter, r *http.Request) {
@@ -802,6 +849,31 @@ func (h *Handler) DeleteMilestone(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------------------
 // yardımcılar
 // ---------------------------------------------------------------------------
+
+func isTurkey(ulke *string) bool {
+	s := strDeref(ulke)
+	return s == "" || strings.EqualFold(s, "Türkiye") || strings.EqualFold(s, "Turkiye")
+}
+
+// mapProvince — il merkezine dayalı harita yalnızca Türkiye için üretilir
+// (yurt dışındaki bir şehir adı bir il adıyla karışmasın).
+func mapProvince(ulke, il *string) *string {
+	if !isTurkey(ulke) {
+		return nil
+	}
+	return il
+}
+
+func hasMapLocation(ulke, il *string, lat, lon *float64) bool {
+	return mapProvince(ulke, il) != nil || (lat != nil && lon != nil)
+}
+
+func floatEq(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
 
 func strDeref(s *string) string {
 	if s == nil {

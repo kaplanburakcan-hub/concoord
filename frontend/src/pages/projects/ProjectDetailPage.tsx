@@ -5,6 +5,12 @@ import { api, apiFetchBlob, apiUpload, RequestError, describeLoadError } from ".
 import { useAuth } from "../../auth/AuthContext";
 import { useProjects, type Project } from "../ProjectContext";
 import { useKesinKabulTarihi } from "../../hooks/useKesinKabulTarihi";
+import LocationFields from "../../components/LocationFields";
+import MoneyInput from "../../components/MoneyInput";
+import TaxFields, { BOS_VERGI, vergiGovdesi, type Vergi } from "../../components/TaxFields";
+import { TURKIYE } from "../../lib/countries";
+import { konumMetni } from "../../lib/konum";
+import { amountToInput, trToNumber } from "../../lib/money";
 
 const STATUS_LABEL: Record<string, string> = {
   Planning: "Planlama",
@@ -22,24 +28,7 @@ const PROJE_TURU_KATALOG = [
 ];
 const PROJE_TURU_DIGER = "__diger__";
 
-// Konum: Ülke/İl/İlçe seçimi + opsiyonel koordinat, Konum/Vaziyet Planı
-// Görseli'nin manuel yükleme kutusunun yerini alır (bkz. locationmap.go —
-// il seçilince ya da koordinat girilince statik harita bir kez otomatik
-// yakalanır, sonrasında hep aynı görsel kullanılır).
-const TURKIYE_ILLERI = [
-  "Adana", "Adıyaman", "Afyonkarahisar", "Ağrı", "Aksaray", "Amasya", "Ankara",
-  "Antalya", "Ardahan", "Artvin", "Aydın", "Balıkesir", "Bartın", "Batman",
-  "Bayburt", "Bilecik", "Bingöl", "Bitlis", "Bolu", "Burdur", "Bursa",
-  "Çanakkale", "Çankırı", "Çorum", "Denizli", "Diyarbakır", "Düzce", "Edirne",
-  "Elazığ", "Erzincan", "Erzurum", "Eskişehir", "Gaziantep", "Giresun",
-  "Gümüşhane", "Hakkari", "Hatay", "Iğdır", "Isparta", "İstanbul", "İzmir",
-  "Kahramanmaraş", "Karabük", "Karaman", "Kars", "Kastamonu", "Kayseri",
-  "Kırıkkale", "Kırklareli", "Kırşehir", "Kilis", "Kocaeli", "Konya",
-  "Kütahya", "Malatya", "Manisa", "Mardin", "Mersin", "Muğla", "Muş",
-  "Nevşehir", "Niğde", "Ordu", "Osmaniye", "Rize", "Sakarya", "Samsun",
-  "Siirt", "Sinop", "Sivas", "Şanlıurfa", "Şırnak", "Tekirdağ", "Tokat",
-  "Trabzon", "Tunceli", "Uşak", "Van", "Yalova", "Yozgat", "Zonguldak",
-];
+const PARA_BIRIMLERI = ["TRY", "EUR", "USD"];
 
 type Milestone = {
   id: string;
@@ -123,7 +112,39 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
   const [projeTuruCustom, setProjeTuruCustom] = useState(
     !!project.proje_turu && !PROJE_TURU_KATALOG.includes(project.proje_turu)
   );
-  const [ulkeCustom, setUlkeCustom] = useState(!!project.ulke && project.ulke !== "Türkiye");
+  const [tutar, setTutar] = useState({ contract_amount: "", budget_total: "" });
+  const canVergi = can("contracts.edit_main");
+  const [vergi, setVergi] = useState<Vergi>(BOS_VERGI);
+  const [vergiKayitli, setVergiKayitli] = useState(false);
+  const [vergiDegisti, setVergiDegisti] = useState(false);
+
+  const vergiYukle = useCallback(async () => {
+    try {
+      const r = await api<{ contract: Record<string, unknown> }>(`/projects/${project.id}/main-contract`, { projectId: project.id });
+      const c = r.contract;
+      const yuzde = (v: unknown) => String(v ?? 0).replace(".", ",");
+      setVergi({
+        kdv_pct: yuzde(c.kdv_pct), stopaj_pct: yuzde(c.stopaj_pct), damga_pct: yuzde(c.damga_pct),
+        kdv_muaf: !!c.kdv_muaf, stopaj_muaf: !!c.stopaj_muaf, damga_muaf: !!c.damga_muaf,
+        muafiyet_aciklama: String(c.muafiyet_aciklama ?? ""),
+      });
+      setVergiKayitli(true);
+    } catch {
+      setVergi(BOS_VERGI);
+      setVergiKayitli(false);
+    }
+  }, [project.id]);
+
+  useEffect(() => { vergiYukle(); }, [vergiYukle]);
+
+  function duzenle() {
+    setF({ ...project, ulke: project.ulke || TURKIYE });
+    setTutar({ contract_amount: amountToInput(project.contract_amount), budget_total: amountToInput(project.budget_total) });
+    setVergiDegisti(false);
+    vergiYukle();
+    setErr(null);
+    setEdit(true);
+  }
 
   const isActive = f.status === "Active";
 
@@ -142,17 +163,21 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
     if (!validateActiveExtra()) return;
     setBusy(true);
     try {
+      // Adres alanı konumdan otomatik üretilmişse, konum değişince o da yenilensin.
+      const eskiOto = konumMetni(project.ulke || TURKIYE, project.il || "", project.ilce || "");
+      const yeniOto = konumMetni(f.ulke || TURKIYE, (f.il || "").trim(), f.ilce || "");
+      const adres = (f.location || "").trim();
       const res = await api<{ project: Project }>(`/projects/${project.id}`, {
         method: "PATCH",
         projectId: project.id,
         body: {
           name: f.name,
           client_name: f.client_name,
-          location: f.location,
+          location: !adres || adres === eskiOto ? yeniOto : adres,
           currency: f.currency,
           status: f.status,
-          budget_total: f.budget_total,
-          contract_amount: f.contract_amount,
+          budget_total: tutar.budget_total === "" ? undefined : trToNumber(tutar.budget_total),
+          contract_amount: tutar.contract_amount === "" ? undefined : trToNumber(tutar.contract_amount),
           accent_color: f.accent_color ?? "",
           site_handover_date: f.site_handover_date ?? "",
           client_rep_name: f.client_rep_name ?? "",
@@ -168,6 +193,18 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
           row_version: project.row_version,
         },
       });
+      // Vergi bilgileri ayrı yetkiyle (contracts.edit_main) Ana Sözleşme'ye yazılır.
+      if (canVergi && vergiDegisti) {
+        try {
+          await api(`/projects/${project.id}/tax-info`, { method: "PUT", projectId: project.id, body: vergiGovdesi(vergi) });
+        } catch {
+          onSaved(res.project);
+          setF(res.project);
+          setErr("Künye kaydedildi ancak vergi bilgileri kaydedilemedi. Tekrar deneyin.");
+          return;
+        }
+        await vergiYukle();
+      }
       onSaved(res.project);
       setF(res.project);
       setEdit(false);
@@ -183,19 +220,27 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
     }
   }
 
+  const vergiMetni = (muaf: boolean, oran: string) =>
+    !vergiKayitli ? "—" : muaf ? "Muaf" : `%${oran}`;
+
   const rows: [string, ReactNode][] = [
     ["Proje Türü", project.proje_turu || "—"],
     ["İşveren", project.client_name || "—"],
-    ["Lokasyon", project.location || "—"],
+    ["Adres / Lokasyon", project.location || "—"],
     ["Ülke / İl / İlçe", [project.ulke, project.il, project.ilce].filter(Boolean).join(" / ") || "—"],
     ...(project.enlem != null && project.boylam != null ? [
       ["Koordinat", `${project.enlem.toFixed(6)}, ${project.boylam.toFixed(6)}`] as [string, ReactNode],
     ] : []),
     ["Toplam İnşaat Alanı", project.toplam_insaat_alani_m2 != null ? `${project.toplam_insaat_alani_m2.toLocaleString("tr-TR")} m²` : "—"],
     ["Kat / Blok Bilgisi", project.kat_blok_bilgisi || "—"],
-    ["Para birimi", project.currency],
+    ["Sözleşme para birimi", project.currency],
     ["Sözleşme Bedeli", project.contract_amount != null ? project.contract_amount.toLocaleString("tr-TR") : "—"],
     ["Yapım Bütçesi", project.budget_total != null ? project.budget_total.toLocaleString("tr-TR") : "—"],
+    ["KDV", vergiMetni(vergi.kdv_muaf, vergi.kdv_pct)],
+    ["Stopaj", vergiMetni(vergi.stopaj_muaf, vergi.stopaj_pct)],
+    ["Damga Vergisi", vergiMetni(vergi.damga_muaf, vergi.damga_pct)],
+    ...(vergiKayitli && vergi.muafiyet_aciklama
+      ? [["Muafiyet dayanağı", vergi.muafiyet_aciklama] as [string, ReactNode]] : []),
     ["Statü", STATUS_LABEL[project.status] ?? project.status],
     ...(project.status === "Active" ? [
       ["Yer Teslim / İş Başı Tarihi", project.site_handover_date ? fmtDateTR(project.site_handover_date) : "—"] as [string, ReactNode],
@@ -244,7 +289,7 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
         <div className="mt-3 flex gap-2 flex-wrap">
           {canEdit && (
             <button
-              onClick={() => { setF(project); setEdit(true); }}
+              onClick={duzenle}
               className="rounded-md border border-beton-800 px-3 py-1.5 text-sm text-beton-200 hover:border-emniyet-500"
             >
               Künyeyi düzenle
@@ -289,35 +334,18 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
         )}
       </Field>
       <Field label="İşveren"><input className={inp} value={f.client_name || ""} onChange={(e) => setF({ ...f, client_name: e.target.value })} /></Field>
-      <Field label="Lokasyon"><input className={inp} value={f.location || ""} onChange={(e) => setF({ ...f, location: e.target.value })} /></Field>
+      <LocationFields
+        value={{ ulke: f.ulke ?? TURKIYE, il: f.il ?? "", ilce: f.ilce ?? "" }}
+        onChange={(k) => setF((o) => ({
+          ...o, ...k,
+          // Konum değiştiyse eski koordinat artık geçerli değil.
+          ...(k.ulke !== (o.ulke ?? TURKIYE) || k.il !== (o.il ?? "") ? { enlem: undefined, boylam: undefined } : {}),
+        }))}
+      />
+      <Field label="Adres / mevki (opsiyonel)">
+        <input className={inp} value={f.location || ""} onChange={(e) => setF({ ...f, location: e.target.value })} />
+      </Field>
 
-      <Field label="Ülke">
-        <select
-          className={inp}
-          value={ulkeCustom ? "__diger__" : (f.ulke || "Türkiye")}
-          onChange={(e) => {
-            if (e.target.value === "__diger__") { setUlkeCustom(true); setF({ ...f, ulke: "" }); return; }
-            setUlkeCustom(false);
-            setF({ ...f, ulke: e.target.value });
-          }}
-        >
-          <option value="Türkiye">Türkiye</option>
-          <option value="__diger__">Diğer (elle yaz)</option>
-        </select>
-        {ulkeCustom && (
-          <input placeholder="Ülke adı" className={`${inp} mt-1`} value={f.ulke ?? ""}
-            onChange={(e) => setF({ ...f, ulke: e.target.value })} />
-        )}
-      </Field>
-      <Field label="İl">
-        <select className={inp} value={f.il ?? ""} onChange={(e) => setF({ ...f, il: e.target.value })}>
-          <option value="">— Seçin —</option>
-          {TURKIYE_ILLERI.map((i) => <option key={i} value={i}>{i}</option>)}
-        </select>
-      </Field>
-      <Field label="İlçe">
-        <input className={inp} value={f.ilce ?? ""} onChange={(e) => setF({ ...f, ilce: e.target.value })} />
-      </Field>
       <Field label="Koordinat (opsiyonel)">
         <div className="flex gap-2">
           <input type="number" step="any" placeholder="Enlem" className={inp}
@@ -338,13 +366,21 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
         <input placeholder="Örn: B+12 Kat, 4 Blok" className={inp} value={f.kat_blok_bilgisi ?? ""}
           onChange={(e) => setF({ ...f, kat_blok_bilgisi: e.target.value })} />
       </Field>
-      <Field label="Para birimi"><input className={inp} value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })} /></Field>
+      <Field label="Sözleşme para birimi">
+        <select data-testid="currency" className={inp} value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })}>
+          {!PARA_BIRIMLERI.includes(f.currency) && <option value={f.currency}>{f.currency}</option>}
+          {PARA_BIRIMLERI.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+      </Field>
       <Field label="Sözleşme Bedeli">
-        <input type="number" className={inp} value={f.contract_amount ?? ""} onChange={(e) => setF({ ...f, contract_amount: e.target.value === "" ? undefined : Number(e.target.value) })} />
+        <MoneyInput testId="contract_amount" className={inp} value={tutar.contract_amount}
+          onChange={(v) => setTutar((t) => ({ ...t, contract_amount: v }))} />
       </Field>
       <Field label="Yapım Bütçesi">
-        <input type="number" className={inp} value={f.budget_total ?? ""} onChange={(e) => setF({ ...f, budget_total: e.target.value === "" ? undefined : Number(e.target.value) })} />
+        <MoneyInput testId="budget_total" className={inp} value={tutar.budget_total}
+          onChange={(v) => setTutar((t) => ({ ...t, budget_total: v }))} />
       </Field>
+      <TaxFields value={vergi} disabled={!canVergi} onChange={(v) => { setVergi(v); setVergiDegisti(true); }} />
       <Field label="Statü">
         <select className={inp} value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
           {["Planning", "Active", "OnHold", "Closed", "Archived"].map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}

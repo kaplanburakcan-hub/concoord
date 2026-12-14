@@ -7,7 +7,7 @@ import PaymentHero from "./PaymentHero";
 import { useAuth } from "../../auth/AuthContext";
 import { useProjects } from "../ProjectContext";
 import { useUndoable, useUndoShortcuts } from "../../hooks/useUndoable";
-import { round2 } from "../../lib/money";
+import { round2, amountToInput, formatTRAmount, trToNumber } from "../../lib/money";
 
 type Payment = {
   id: string; subcontractor_id: string; period_no: number; status: string;
@@ -124,24 +124,6 @@ const NATURE_CLS: Record<string, string> = {
   Permanent: "text-beton-400 border-beton-700",
 };
 
-// Kesinti Tutar/% alanları: kullanıcı yazarken binlik ayraçlı gösterim
-// (ör. "200.000"), sunucuya gönderirken/parse ederken ayraçsız sayıya çevrilir.
-// Number("200.000") JS'te noktayı ondalık sanıp 200 döner — bu yüzden ham
-// Number() değil bu iki yardımcı kullanılmalı.
-function formatTRAmount(raw: string): string {
-  const neg = /^\s*-/.test(raw) ? "-" : "";
-  const s = raw.replace(/[^\d,]/g, "");
-  const commaIdx = s.indexOf(",");
-  let intPart = commaIdx >= 0 ? s.slice(0, commaIdx) : s;
-  const decPart = commaIdx >= 0 ? s.slice(commaIdx + 1).replace(/,/g, "").slice(0, 2) : undefined;
-  intPart = intPart.replace(/^0+(?=\d)/, "").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-  if (!intPart && !decPart) return "";
-  return neg + (decPart !== undefined ? `${intPart || "0"},${decPart}` : intPart);
-}
-function trToNumber(s: string): number {
-  return Number((s || "").replace(/\./g, "").replace(",", ".")) || 0;
-}
-
 export default function ProgressPaymentDetailPage() {
   const { id } = useParams();
   const { current } = useProjects();
@@ -226,7 +208,7 @@ export default function ProgressPaymentDetailPage() {
       resetExtras(r.deductions
         .filter((d) => !d.auto)
         .map((d) => ({
-          type: d.type, description: d.description, amount: formatTRAmount(String(d.amount ?? 0)),
+          type: d.type, description: d.description, amount: amountToInput(d.amount ?? 0),
           source_entity: d.source_entity, source_id: d.source_id,
           catalog_code: d.catalog_code, group_code: d.group_code, vat_pct: d.vat_pct ?? 0,
           done: true,
@@ -813,7 +795,7 @@ export default function ProgressPaymentDetailPage() {
                         onClick={() => setExtras([...extras, {
                           type: "OHSPenalty",
                           description: `${s.penalty_no} — ${s.violation_type}`,
-                          amount: formatTRAmount(String(s.amount)),
+                          amount: amountToInput(s.amount),
                           source_entity: "ohs_penalties",
                           source_id: s.penalty_id,
                           vat_pct: 0,
