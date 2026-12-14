@@ -8,7 +8,7 @@ import { useKesinKabulTarihi } from "../../hooks/useKesinKabulTarihi";
 import LocationFields from "../../components/LocationFields";
 import MoneyInput from "../../components/MoneyInput";
 import TaxFields, { BOS_VERGI, vergiGovdesi, type Vergi } from "../../components/TaxFields";
-import { TURKIYE } from "../../lib/countries";
+import { TURKIYE, turkiyeMi } from "../../lib/countries";
 import { konumMetni } from "../../lib/konum";
 import { amountToInput, trToNumber } from "../../lib/money";
 
@@ -273,8 +273,10 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
             category="KonumHaritasi"
             canUpload={false}
             linkHint={
-              project.il
+              (project.enlem != null && project.boylam != null) || (project.il && turkiyeMi(project.ulke))
                 ? "Harita hazırlanıyor…"
+                : project.il
+                ? <>Yurt dışı projelerde harita için {canEdit ? "künyeye koordinat girin" : "koordinat gerekir"}.</>
                 : <>Henüz konum girilmedi — {canEdit ? "künyeyi düzenleyip İl seçin." : "İl seçilince otomatik oluşur."}</>
             }
           />
