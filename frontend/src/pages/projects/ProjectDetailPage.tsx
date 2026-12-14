@@ -113,6 +113,7 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
     !!project.proje_turu && !PROJE_TURU_KATALOG.includes(project.proje_turu)
   );
   const [tutar, setTutar] = useState({ contract_amount: "", budget_total: "" });
+  const { can } = useAuth();
   const canVergi = can("contracts.edit_main");
   const [vergi, setVergi] = useState<Vergi>(BOS_VERGI);
   const [vergiKayitli, setVergiKayitli] = useState(false);
