@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/ipks/ipks/backend/internal/money"
 )
 
 // KesintiKalem — rapordaki a-i kesinti/mahsup kalemleri + serbest ek satırlar.
@@ -209,7 +210,7 @@ func oranDoldur(ks []KesintiKalem, ref oranlar) {
 	}
 }
 
-func round2(v float64) float64 { return math.Round(v*100) / 100 }
+func round2(v float64) float64 { return money.Round2(v) }
 
 // oranliTutarlar — oranlı kalemlerin tutarını baz × oran / 100 olarak yazar.
 func oranliTutarlar(ks []KesintiKalem, e, f float64) {

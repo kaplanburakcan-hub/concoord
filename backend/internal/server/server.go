@@ -655,6 +655,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			pr.With(mw.RequirePermission("projects.edit")).Post("/projects/{projectID}/survey-items", surveyH.Create)
 			pr.With(mw.RequirePermission("projects.edit")).Patch("/projects/{projectID}/survey-items/{id}", surveyH.Update)
 			pr.With(mw.RequirePermission("projects.edit")).Delete("/projects/{projectID}/survey-items/{id}", surveyH.Delete)
+			pr.With(mw.RequirePermission("projects.edit")).Delete("/projects/{projectID}/survey-items", surveyH.DeleteAll)
 			pr.With(mw.RequirePermission("contracts.upload")).Post("/projects/{projectID}/survey-items/{id}/assign-subcontractor", surveyH.AssignSubcontractor)
 			pr.With(mw.RequirePermission("contracts.upload")).Post("/projects/{projectID}/survey-items/{id}/unassign", surveyH.Unassign)
 		})

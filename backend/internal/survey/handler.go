@@ -13,6 +13,7 @@ import (
 
 	"github.com/ipks/ipks/backend/internal/audit"
 	"github.com/ipks/ipks/backend/internal/httpx"
+	"github.com/ipks/ipks/backend/internal/money"
 )
 
 const maxImportBytes = 10 << 20 // 10 MB — yalnızca metin/sayı hücreleri içerir, fazlasıyla yeterli
@@ -117,7 +118,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 		RETURNING id`,
 		pid, body.Kategori, nilStr(body.PozNo), body.Tanim,
-		body.Birim, body.Miktar, body.BirimFiyat, body.ParaBirimi,
+		body.Birim, money.Round2(body.Miktar), money.Round2(body.BirimFiyat), body.ParaBirimi,
 		nilStr(body.Aciklama), body.Sira,
 	).Scan(&id)
 	if err != nil {
@@ -156,7 +157,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		WHERE id=$1 AND project_id=$2`,
 		itemID, pid,
 		body.Kategori, nilStr(body.PozNo), body.Tanim,
-		body.Birim, body.Miktar, body.BirimFiyat, body.ParaBirimi,
+		body.Birim, money.Round2(body.Miktar), money.Round2(body.BirimFiyat), body.ParaBirimi,
 		nilStr(body.Aciklama), body.Sira,
 	)
 	if err != nil {
@@ -254,6 +255,21 @@ func (h *Handler) ImportItems(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 
+	// mode=replace: atanmamış mevcut kalemler aynı tx içinde silinir; hata
+	// olursa hiçbir şey değişmez.
+	deleted, kept := 0, 0
+	if r.URL.Query().Get("mode") == "replace" {
+		if !hasImportableRow(rows) {
+			httpx.Error(w, r, http.StatusBadRequest, httpx.CodeValidation,
+				"Dosyada içe aktarılabilir satır yok; mevcut kalemler silinmedi.", nil)
+			return
+		}
+		if deleted, kept, err = h.deleteUnassigned(r.Context(), tx, r, pid); err != nil {
+			httpx.Internal(w, r)
+			return
+		}
+	}
+
 	nextSira := map[string]int{} // kategori bazında devam eden sıra numarası
 	created := 0
 	var skipped []string
@@ -289,7 +305,7 @@ func (h *Handler) ImportItems(w http.ResponseWriter, r *http.Request) {
 			    (project_id, kategori, poz_no, tanim, birim, miktar, birim_fiyat, para_birimi, aciklama, sira)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
 			pid, kategori, nilStr(strings.TrimSpace(row.PozNo)), tanim,
-			birim, row.Miktar, row.BirimFiyat, paraBirimi,
+			birim, money.Round2(row.Miktar), money.Round2(row.BirimFiyat), paraBirimi,
 			nilStr(strings.TrimSpace(row.Aciklama)), nextSira[kategori],
 		); err != nil {
 			httpx.Internal(w, r)
@@ -302,5 +318,17 @@ func (h *Handler) ImportItems(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"created": created, "skipped": skipped})
+	httpx.JSON(w, http.StatusOK, map[string]any{
+		"created": created, "skipped": skipped, "deleted": deleted, "kept": kept,
+	})
+}
+
+// hasImportableRow — kategori ve tanımı dolu en az bir satır var mı.
+func hasImportableRow(rows []importedRow) bool {
+	for _, row := range rows {
+		if strings.TrimSpace(row.Kategori) != "" && strings.TrimSpace(row.Tanim) != "" {
+			return true
+		}
+	}
+	return false
 }

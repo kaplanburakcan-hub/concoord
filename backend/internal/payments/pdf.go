@@ -387,9 +387,9 @@ func trNum(v float64, dec int) string {
 	return out
 }
 
-// trQty — miktar: en çok 3 ondalık, sondaki sıfırlar atılır.
+// trQty — miktar: en çok 2 ondalık, sondaki sıfırlar atılır.
 func trQty(v float64) string {
-	s := trNum(v, 3)
+	s := trNum(v, 2)
 	if strings.Contains(s, ",") {
 		s = strings.TrimRight(strings.TrimRight(s, "0"), ",")
 	}

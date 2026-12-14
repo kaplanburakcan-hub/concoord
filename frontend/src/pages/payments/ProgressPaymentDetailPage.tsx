@@ -7,6 +7,7 @@ import PaymentHero from "./PaymentHero";
 import { useAuth } from "../../auth/AuthContext";
 import { useProjects } from "../ProjectContext";
 import { useUndoable, useUndoShortcuts } from "../../hooks/useUndoable";
+import { round2 } from "../../lib/money";
 
 type Payment = {
   id: string; subcontractor_id: string; period_no: number; status: string;
@@ -607,7 +608,7 @@ export default function ProgressPaymentDetailPage() {
               const iv = items.find((it) => it.work_item_id === w.id);
               const prev = iv?.prev_cum_qty ?? 0;
               const cur = Number(qty[w.id] ?? iv?.cum_qty ?? 0);
-              const thisQty = cur - prev;
+              const thisQty = round2(round2(cur) - round2(prev));
               return (
                 <tr key={w.id} className="border-b border-beton-800/50 text-beton-200">
                   <td className="py-1 pr-2 font-mono">{w.poz_no}</td>
