@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, apiDownload, apiUpload, RequestError } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
 import { useProjects } from "../ProjectContext";
+import { lineTotal, sumMoney } from "../../lib/money";
 
 const KATEGORILER = [
   "Mimari",
@@ -127,13 +128,13 @@ export default function ProjeKesfiPage() {
   const katTotal = useMemo(() => {
     const t = new Map<string, number>();
     for (const [kat, its] of grouped) {
-      t.set(kat, its.reduce((s, i) => s + i.miktar * i.birim_fiyat, 0));
+      t.set(kat, sumMoney(its.map(i => lineTotal(i.miktar, i.birim_fiyat))));
     }
     return t;
   }, [grouped]);
 
   const grandTotal = useMemo(
-    () => Array.from(katTotal.values()).reduce((s, v) => s + v, 0),
+    () => sumMoney(Array.from(katTotal.values())),
     [katTotal]
   );
 
@@ -587,13 +588,13 @@ function ViewRow({ it, canEdit, canAssign, onEdit, onDelete, onAssign, onUnassig
       <td className="py-2 px-3 text-beton-100">{it.tanim}</td>
       <td className="py-2 px-3 text-beton-400">{it.birim}</td>
       <td className="py-2 px-3 text-right tabular-nums text-beton-400">
-        {it.miktar.toLocaleString("tr-TR", { maximumFractionDigits: 3 })}
+        {it.miktar.toLocaleString("tr-TR", { maximumFractionDigits: 2 })}
       </td>
       <td className="py-2 px-3 text-right tabular-nums font-mono text-beton-400">
         {fmt(it.birim_fiyat)}
       </td>
       <td className="py-2 px-3 text-right tabular-nums font-mono text-beton-100 font-medium">
-        {fmt(it.miktar * it.birim_fiyat)}
+        {fmt(lineTotal(it.miktar, it.birim_fiyat))}
       </td>
       <td className="py-2 px-3">
         {it.work_item_id ? (
@@ -674,7 +675,7 @@ function EditRow({ it, onUpdate, onSave, onCancel, saving, canEdit }: {
                placeholder="0,00" />
       </td>
       <td className="py-1 px-2 text-right font-mono tabular-nums text-beton-400 text-xs">
-        {fmt(it.miktar * it.birim_fiyat)}
+        {fmt(lineTotal(it.miktar, it.birim_fiyat))}
       </td>
       <td className="py-1 px-2" />
       <td className="py-1 px-2">

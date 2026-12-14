@@ -13,6 +13,7 @@ import (
 
 	"github.com/ipks/ipks/backend/internal/audit"
 	"github.com/ipks/ipks/backend/internal/httpx"
+	"github.com/ipks/ipks/backend/internal/money"
 )
 
 const maxImportBytes = 10 << 20 // 10 MB
@@ -754,7 +755,7 @@ func scanWorkItem(row pgx.Row, wi *workItemDTO, fin bool) error {
 	}
 	if fin {
 		up := unitPrice
-		amt := round2(wi.ContractQty * unitPrice)
+		amt := money.LineTotal(wi.ContractQty, unitPrice)
 		wi.UnitPrice = &up
 		wi.ContractAmount = &amt
 	}
