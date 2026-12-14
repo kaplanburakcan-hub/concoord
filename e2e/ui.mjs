@@ -111,8 +111,7 @@ await step("santiye-siniri", async () => {
 });
 
 await step("duzenle", async () => {
-  await page.goto(URL_ + "/projects");
-  await page.getByText("Deneme Sahası").last().click();
+  await page.goto(URL_ + "/projects/" + sql("select id from projects where code='E2E-01'"));
   await page.getByRole("button", { name: "Künyeyi düzenle" }).click();
   check((await id("contract_amount").inputValue()) === "1.250.000.000,5", "Düzenlemede tutar ayraçlı: " + (await id("contract_amount").inputValue()));
   check((await id("il-sec").inputValue()) === "Ankara" && (await id("ilce-sec").inputValue()) === "Gölbaşı", "Düzenlemede konum dolu");
@@ -136,7 +135,7 @@ await step("duzenle", async () => {
 await step("ana-sozlesme", async () => {
   const pid = sql("select id from projects where code='E2E-01'");
   const login = await page.request.post(URL_ + "/api/v1/auth/login", { data: { identifier: "admin@ipks.local", password: process.env.ADMIN_PASS } });
-  const headers = { Authorization: "Bearer " + (await login.json()).access_token, "X-Project-Id": pid };
+  const headers = { Authorization: "Bearer " + (await login.json()).tokens.access_token, "X-Project-Id": pid };
   const get = await (await page.request.get(`${URL_}/api/v1/projects/${pid}/main-contract`, { headers })).json();
   const body = { ...get.contract, isveren_adi: "A", yuklenici_adi: "B", yuklenici_proje_sorumlusu: "C", kdv_pct: 20, stopaj_pct: 5 };
   const put = await page.request.put(`${URL_}/api/v1/projects/${pid}/main-contract`, { headers, data: body });
