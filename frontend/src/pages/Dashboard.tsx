@@ -633,6 +633,7 @@ function CoverImageCard({ projectId, coverImage, canUpload, onChanged }: {
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [uploadErr, setUploadErr] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -646,6 +647,7 @@ function CoverImageCard({ projectId, coverImage, canUpload, onChanged }: {
     const file = files?.[0];
     if (!file) return;
     setBusy(true);
+    setUploadErr(null);
     try {
       const doc = await api<{ document: { id: string } }>(`/projects/${projectId}/documents`, {
         method: "POST", projectId,
@@ -655,6 +657,9 @@ function CoverImageCard({ projectId, coverImage, canUpload, onChanged }: {
       fd.append("file", file);
       await apiUpload(`/projects/${projectId}/documents/${doc.document.id}/versions`, fd);
       onChanged();
+    } catch (e) {
+      // Hata artık sessizce yutulmuyor: kullanıcı nedenini görsün.
+      setUploadErr(e instanceof Error && e.message ? e.message : "Görsel yüklenemedi. Tekrar deneyin.");
     } finally {
       setBusy(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -676,6 +681,11 @@ function CoverImageCard({ projectId, coverImage, canUpload, onChanged }: {
           className="absolute top-2 right-2 rounded-md bg-black/50 px-2.5 py-1 text-[11px] font-semibold text-white-solid hover:bg-black/70 disabled:opacity-50 backdrop-blur-sm">
           {busy ? "Yükleniyor…" : url ? "Değiştir" : "Yükle"}
         </button>
+      )}
+      {uploadErr && (
+        <p className="absolute bottom-2 left-2 right-2 rounded-md bg-red-600/90 px-2.5 py-1.5 text-[11px] text-white-solid">
+          Yükleme başarısız: {uploadErr}
+        </p>
       )}
     </div>
   );
