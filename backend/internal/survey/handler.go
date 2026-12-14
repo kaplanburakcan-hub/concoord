@@ -255,6 +255,21 @@ func (h *Handler) ImportItems(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 
+	// mode=replace: atanmamış mevcut kalemler aynı tx içinde silinir; hata
+	// olursa hiçbir şey değişmez.
+	deleted, kept := 0, 0
+	if r.URL.Query().Get("mode") == "replace" {
+		if !hasImportableRow(rows) {
+			httpx.Error(w, r, http.StatusBadRequest, httpx.CodeValidation,
+				"Dosyada içe aktarılabilir satır yok; mevcut kalemler silinmedi.", nil)
+			return
+		}
+		if deleted, kept, err = h.deleteUnassigned(r.Context(), tx, r, pid); err != nil {
+			httpx.Internal(w, r)
+			return
+		}
+	}
+
 	nextSira := map[string]int{} // kategori bazında devam eden sıra numarası
 	created := 0
 	var skipped []string
@@ -303,5 +318,17 @@ func (h *Handler) ImportItems(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"created": created, "skipped": skipped})
+	httpx.JSON(w, http.StatusOK, map[string]any{
+		"created": created, "skipped": skipped, "deleted": deleted, "kept": kept,
+	})
+}
+
+// hasImportableRow — kategori ve tanımı dolu en az bir satır var mı.
+func hasImportableRow(rows []importedRow) bool {
+	for _, row := range rows {
+		if strings.TrimSpace(row.Kategori) != "" && strings.TrimSpace(row.Tanim) != "" {
+			return true
+		}
+	}
+	return false
 }

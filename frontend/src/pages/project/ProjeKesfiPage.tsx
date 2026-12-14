@@ -27,6 +27,11 @@ const KATEGORI_RENK: Record<string, { wrap: string; header: string; accent: stri
   "Peyzaj":    { wrap: "border-green-500/20 bg-green-500/[0.06]",  header: "bg-green-500/[0.14] border-green-500/25",  accent: "bg-green-500" },
   "Diğer":     { wrap: "border-violet-500/20 bg-violet-500/[0.06]", header: "bg-violet-500/[0.14] border-violet-500/25", accent: "bg-violet-500" },
 };
+// Listede olmayan kategoriler gizlenmez, "Diğer" altında gösterilir.
+// Kayıttaki özgün kategori değeri değiştirilmez.
+function grupKategori(kat: string) {
+  return KATEGORILER.includes(kat) ? kat : "Diğer";
+}
 function katRenk(kat: string) {
   return KATEGORI_RENK[kat] ?? { wrap: "border-beton-800 bg-beton-900", header: "bg-beton-900 border-beton-800", accent: "bg-emniyet-500" };
 }
@@ -93,6 +98,8 @@ export default function ProjeKesfiPage() {
   const [importing, setImporting] = useState(false);
   const [importMsg, setImportMsg] = useState<string | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [clearing, setClearing] = useState(false);
 
   const load = useCallback(async () => {
     if (!pid) return;
@@ -117,9 +124,7 @@ export default function ProjeKesfiPage() {
     const map = new Map<string, Item[]>();
     for (const kat of KATEGORILER) map.set(kat, []);
     for (const it of items) {
-      const k = it.kategori;
-      if (!map.has(k)) map.set(k, []);
-      map.get(k)!.push(it);
+      map.get(grupKategori(it.kategori))!.push(it);
     }
     return map;
   }, [items]);
@@ -250,7 +255,37 @@ export default function ProjeKesfiPage() {
     }
   }
 
-  async function doImport(file: File) {
+  const savedCount = items.filter(i => !i._new).length;
+
+  async function deleteAll() {
+    if (!pid) return;
+    if (!confirm(`Bu projedeki ${savedCount} keşif kaleminin tamamı silinsin mi? Taşerona atanmış kalemler korunur. Bu işlem ekrandan geri alınamaz.`)) return;
+    setClearing(true);
+    setImportMsg(null);
+    setErr(null);
+    try {
+      const res = await api<{ deleted: number; kept: number }>(
+        `/projects/${pid}/survey-items`, { method: "DELETE", projectId: pid }
+      );
+      let msg = `${res.deleted} kalem silindi.`;
+      if (res.kept) msg += ` Taşerona atanmış ${res.kept} kalem korundu.`;
+      setImportMsg(msg);
+      await load();
+    } catch {
+      setErr("Kalemler silinemedi.");
+    } finally {
+      setClearing(false);
+    }
+  }
+
+  // Projede kalem varsa önce "değiştir mi, ekle mi" diye sorulur.
+  function pickFile(file: File) {
+    if (savedCount > 0) setPendingFile(file);
+    else doImport(file, "append");
+  }
+
+  async function doImport(file: File, mode: "append" | "replace") {
+    setPendingFile(null);
     if (!pid) return;
     setImporting(true);
     setImportMsg(null);
@@ -258,10 +293,12 @@ export default function ProjeKesfiPage() {
     try {
       const fd = new FormData();
       fd.append("file", file);
-      const res = await apiUpload<{ created: number; skipped: string[] }>(
-        `/projects/${pid}/survey-items/import`, fd
+      const res = await apiUpload<{ created: number; skipped: string[]; deleted: number; kept: number }>(
+        `/projects/${pid}/survey-items/import?mode=${mode}`, fd
       );
       let msg = `${res.created} kalem içe aktarıldı.`;
+      if (mode === "replace") msg += ` ${res.deleted} eski kalem silindi.`;
+      if (res.kept) msg += ` Taşerona atanmış ${res.kept} kalem korundu; dosyada da varsa iki kez görünür.`;
       if (res.skipped?.length) msg += ` ${res.skipped.length} satır atlandı (${res.skipped.slice(0, 3).join("; ")}${res.skipped.length > 3 ? "…" : ""}).`;
       setImportMsg(msg);
       await load();
@@ -293,11 +330,17 @@ export default function ProjeKesfiPage() {
                 Şablon indir (.xlsx)
               </button>
               <input ref={importRef} type="file" accept=".xlsx,.csv" className="hidden"
-                onChange={(e) => { const file = e.target.files?.[0]; if (file) doImport(file); e.currentTarget.value = ""; }} />
+                onChange={(e) => { const file = e.target.files?.[0]; if (file) pickFile(file); e.currentTarget.value = ""; }} />
               <button onClick={() => importRef.current?.click()} disabled={importing}
                 className="text-xs text-emniyet-500 hover:underline disabled:opacity-50">
                 {importing ? "İçe aktarılıyor…" : "İçe aktar"}
               </button>
+              {savedCount > 0 && (
+                <button onClick={deleteAll} disabled={clearing || importing}
+                  className="text-xs text-red-400 hover:underline disabled:opacity-50">
+                  {clearing ? "Siliniyor…" : "Tümünü sil"}
+                </button>
+              )}
               <span className="text-[11px] text-beton-500">
                 Kategori: Mimari, Betonarme, Cephe, Çatı, Mekanik, Elektrik, Peyzaj, Diğer
               </span>
@@ -476,6 +519,25 @@ export default function ProjeKesfiPage() {
         </div>
       </div>
 
+      {pendingFile && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={() => setPendingFile(null)}>
+          <div className="w-full max-w-md rounded-xl border border-beton-700 bg-beton-900 p-5" onClick={(e) => e.stopPropagation()}>
+            <h2 className="font-display text-lg font-bold text-beton-100">Keşifte {savedCount} kalem var</h2>
+            <p className="mt-2 text-sm text-beton-400">
+              "{pendingFile.name}" nasıl içe aktarılsın? Değiştirme, taşerona atanmamış mevcut kalemleri siler.
+            </p>
+            <div className="mt-4 flex flex-wrap justify-end gap-2 text-sm">
+              <button onClick={() => setPendingFile(null)}
+                className="rounded-md px-3 py-1.5 text-beton-400 hover:text-beton-100">Vazgeç</button>
+              <button onClick={() => doImport(pendingFile, "append")}
+                className="rounded-md border border-beton-700 px-3 py-1.5 text-beton-100">Üzerine ekle</button>
+              <button onClick={() => doImport(pendingFile, "replace")}
+                className="rounded-md bg-red-600 px-3 py-1.5 font-medium text-white">Mevcutları sil ve yükle</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {assignItem && (
         <AssignModal
           item={assignItem}
@@ -585,7 +647,12 @@ function ViewRow({ it, canEdit, canAssign, onEdit, onDelete, onAssign, onUnassig
   return (
     <>
       <td className="py-2 px-3 text-beton-500 text-xs">{it.poz_no || "—"}</td>
-      <td className="py-2 px-3 text-beton-100">{it.tanim}</td>
+      <td className="py-2 px-3 text-beton-100">
+        {it.tanim}
+        {grupKategori(it.kategori) !== it.kategori && (
+          <span className="ml-2 text-[11px] text-beton-500">({it.kategori})</span>
+        )}
+      </td>
       <td className="py-2 px-3 text-beton-400">{it.birim}</td>
       <td className="py-2 px-3 text-right tabular-nums text-beton-400">
         {it.miktar.toLocaleString("tr-TR", { maximumFractionDigits: 2 })}
