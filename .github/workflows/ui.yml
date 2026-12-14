@@ -33,14 +33,8 @@ jobs:
           /tmp/api > /tmp/api.log 2>&1 &
           cd ../frontend && npm ci && (npx vite > /tmp/vite.log 2>&1 &)
           sleep 8
-          psql "$IPKS_DB_DSN" -v ON_ERROR_STOP=1 -c "
-            WITH p AS (INSERT INTO projects (code,name) VALUES ('DENEME','Deneme Projesi') RETURNING id)
-            INSERT INTO project_survey_items (project_id,kategori,tanim,birim,miktar,birim_fiyat)
-            SELECT id,'Kaba Yapı - Temel','eski gizli kalem '||g,'m²',2.344,1000 FROM p, generate_series(1,2) g;"
       - name: Tarayıcı denemesi
         run: |
-          pip install -q openpyxl
-          python e2e/data.py
           npm i --no-save --prefix e2e playwright@1
           npx --prefix e2e playwright install --with-deps chromium
           node e2e/ui.mjs
