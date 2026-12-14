@@ -98,7 +98,9 @@ func (h *Handler) captureLocationMapOnce(projectID uuid.UUID, il *string, lat, l
 
 	sum := sha256.Sum256(data)
 	shaHex := hex.EncodeToString(sum[:])
-	key := fmt.Sprintf("project/%s/location-map.png", projectID.String())
+	// files.storage_key tekildir; konum değişip harita yenilenebildiği için
+	// her yakalama ayrı bir anahtar alır.
+	key := fmt.Sprintf("project/%s/location-map-%s.png", projectID.String(), uuid.NewString())
 
 	if err := h.store.PutObject(ctx, key, "image/png", strings.NewReader(string(data)), int64(len(data)), shaHex); err != nil {
 		h.log.Error("konum haritası depoya yazılamadı", "err", err, "key", key)
