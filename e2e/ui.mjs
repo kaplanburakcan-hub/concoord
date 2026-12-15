@@ -35,7 +35,14 @@ for (const theme of ["light"]) for (const w of [390, 768, 800, 900, 1024, 1180, 
     const date = header.querySelector("[data-testid=ust-tarih]");
     const kids = [...header.children].map(box).filter(Boolean);
     const overlaps = kids.some((k, i) => i && k.l < kids[i - 1].r - 0.5);
+    const label = header.querySelector("label");
+    const sel = label.querySelector("select");
+    const code = box(label.querySelector("span"));
     return {
+      selector: Math.round(sel.getBoundingClientRect().width),
+      codeFits: inside(code, box(label)),
+      weatherInside: (() => { const h = header.querySelector("[data-testid=ust-hava]"); const c = header.querySelector("[data-testid=ust-saat]");
+        return !h.getClientRects().length || [...h.querySelectorAll("span"), ...date.querySelectorAll("span")].filter((x) => x.getClientRects().length).every((x) => inside(box(x), box(c))); })(),
       overlaps,
       headerFits: kids.every((k) => inside(k, box(header))),
       clockShown: !!clock,
@@ -46,8 +53,8 @@ for (const theme of ["light"]) for (const w of [390, 768, 800, 900, 1024, 1180, 
       width: clock ? Math.round(clock.r - clock.l) : 0,
     };
   });
-  const ok = !r.overlaps && r.headerFits && r.dateFits && r.weatherFits && (w < 768 ? !r.clockShown : r.clockShown);
-  check(ok, `${w}px: kutu ${r.width}px, hava ${r.weather ? "var" : "yok"}, "${r.text}" ${ok ? "" : JSON.stringify(r)}`);
+  const ok = !r.overlaps && r.codeFits && r.weatherInside && r.selector >= 40 && r.headerFits && r.dateFits && r.weatherFits && (w < 768 ? !r.clockShown : r.clockShown);
+  check(ok, `${w}px: kutu ${r.width}px, hava ${r.weather ? "var" : "yok"}, seçici ${r.selector}px, "${r.text}" ${ok ? "" : JSON.stringify(r)}`);
   await page.locator("header").screenshot({ path: `e2e/ekran/ust-${w}.jpg`, type: "jpeg", quality: 80 });
 }
 check(errors.length === 0, `Sayfa hatası yok ${errors.join(" / ")}`);
