@@ -213,3 +213,18 @@ body {
   .rounded-lg, .rounded-md { break-inside: avoid; }
   @page { size: A4; margin: 14mm; }
 }
+
+/* Üst bar saat kutusu: içerik, kutuya kalan genişliğe göre uyarlanır. */
+.ust-hava, .ust-ayrac, .ust-tarih-uzun { display: none; }
+@container (min-width: 160px) {
+  .ust-tarih-uzun { display: inline; }
+  .ust-tarih-kisa { display: none; }
+}
+@container (min-width: 215px) {
+  .ust-hava { display: flex; }
+  .ust-ayrac { display: block; }
+}
+@container (min-width: 215px) and (max-width: 299.98px) {
+  .hava-var .ust-tarih-uzun { display: none; }
+  .hava-var .ust-tarih-kisa { display: inline; }
+}

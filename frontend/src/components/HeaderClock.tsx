@@ -16,7 +16,11 @@ function fmt(d: Date) {
   const haftaGunu = GUNLER[d.getDay()];
   const ss = String(d.getHours()).padStart(2, "0");
   const dd = String(d.getMinutes()).padStart(2, "0");
-  return { date: `${gun} ${ay} ${yil} ${haftaGunu}`, time: `${ss}:${dd}` };
+  return {
+    date: `${gun} ${ay} ${yil} ${haftaGunu}`,
+    shortDate: `${gun} ${ay.slice(0, 3)} ${haftaGunu.slice(0, 3)}`,
+    time: `${ss}:${dd}`,
+  };
 }
 
 type Weather = { tempC: number; code: number; humidity: number; windKmh: number } | null;
@@ -171,17 +175,21 @@ export default function HeaderClock() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anahtar]);
 
-  const { date, time } = fmt(now);
+  const { date, shortDate, time } = fmt(now);
   const w = weather ? weatherIcon(weather.code) : null;
 
   return (
+    // Kutunun içeriği ekran genişliğine değil, kutuya kalan yere göre
+    // uyarlanır (container query): dar alanda kısa tarih, hava durumu gizli.
     <div
-      className="hidden md:flex flex-1 min-w-0 overflow-hidden items-center justify-center gap-4 py-1.5 rounded-[10px] px-4 border"
-      style={{ background: "rgba(255,255,255,.05)", borderColor: "var(--chrome-border)" }}
+      data-testid="ust-saat"
+      className="hidden md:flex flex-1 min-w-[112px] py-1.5 rounded-[10px] px-2 border"
+      style={{ background: "rgba(255,255,255,.05)", borderColor: "var(--chrome-border)", containerType: "inline-size" }}
     >
+    <div className={`flex w-full items-center justify-center gap-3 whitespace-nowrap ${weather ? "hava-var" : ""}`}>
       {weather && w && (
         <>
-          <div className="flex items-center gap-2.5 shrink-0" title={`${konumAdi} · ${w.label}`}>
+          <div data-testid="ust-hava" className="ust-hava items-center gap-2.5 shrink-0" title={`${konumAdi} · ${w.label}`}>
             <span style={{ color: "var(--group-accent)", width: 24, height: 24, display: "block" }}>{w.icon}</span>
             <div className="flex flex-col gap-0.5 leading-none">
               <div className="flex items-baseline gap-1.5">
@@ -204,12 +212,13 @@ export default function HeaderClock() {
               </div>
             </div>
           </div>
-          <span className="w-px self-stretch shrink-0" style={{ background: "var(--chrome-border)" }} />
+          <span className="ust-ayrac w-px self-stretch shrink-0" style={{ background: "var(--chrome-border)" }} />
         </>
       )}
-      <div className="flex flex-col gap-0.5 leading-none shrink-0">
-        <span className="text-[10.5px] font-medium truncate" style={{ color: "var(--chrome-text-2)" }}>
-          {date}
+      <div data-testid="ust-tarih" className="flex flex-col items-center gap-0.5 leading-none shrink-0">
+        <span className="text-[10.5px] font-medium" style={{ color: "var(--chrome-text-2)" }}>
+          <span className="ust-tarih-kisa">{shortDate}</span>
+          <span className="ust-tarih-uzun">{date}</span>
         </span>
         <span
           className="text-[21px] font-bold tabular-nums"
@@ -221,6 +230,7 @@ export default function HeaderClock() {
           {time}
         </span>
       </div>
+    </div>
     </div>
   );
 }
