@@ -538,7 +538,7 @@ export default function ProjePaydaslariPage() {
                       }}
                       className="rounded-md bg-emniyet-500 px-3 py-1 text-xs font-medium text-white-solid hover:brightness-110"
                     >
-                      + Firma Ekle
+                      + Ekle
                     </button>
                   )}
                   <span className="text-beton-400 text-xs">{acik ? "▲" : "▼"}</span>

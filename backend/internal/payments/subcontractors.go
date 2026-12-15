@@ -505,6 +505,10 @@ func (h *Handler) CreateContract(w http.ResponseWriter, r *http.Request) {
 	if req.VatWithholdingRatio != nil {
 		vatRatio = *req.VatWithholdingRatio
 	}
+	// KDV istisnasında (%0) tevkifat uygulanmaz.
+	if vatPct == 0 {
+		vatRatio = 0
+	}
 	if f := validateTaxTerms(isTuru, vatPct, vatRatio, req.WithholdingPct); len(f) > 0 {
 		httpx.ValidationFailed(w, r, f)
 		return
@@ -649,6 +653,10 @@ func (h *Handler) UpdateContract(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.VatWithholdingRatio != nil {
 		vatRatio = *req.VatWithholdingRatio
+	}
+	// KDV istisnasında (%0) tevkifat uygulanmaz.
+	if vatPct == 0 {
+		vatRatio = 0
 	}
 	if f := validateTaxTerms(isTuru, vatPct, vatRatio, req.WithholdingPct); len(f) > 0 {
 		httpx.ValidationFailed(w, r, f)
