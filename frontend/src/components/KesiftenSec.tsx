@@ -20,7 +20,7 @@ export type Secim = { kalem: KesifKalemi; miktar: string; fiyat: string };
 const tutar = (s: Secim) => lineTotal(trToNumber(s.miktar), trToNumber(s.fiyat));
 const para = (n: number) => n.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export function secimToplamlari(secim: Secim[]): [string, number][] {
+function secimToplamlari(secim: Secim[]): [string, number][] {
   const m = new Map<string, number[]>();
   for (const s of secim) {
     const pb = s.kalem.para_birimi || "TRY";
@@ -29,7 +29,7 @@ export function secimToplamlari(secim: Secim[]): [string, number][] {
   return Array.from(m, ([pb, v]) => [pb, sumMoney(v)]);
 }
 
-export function toplamMetni(secim: Secim[]) {
+function toplamMetni(secim: Secim[]) {
   return secimToplamlari(secim).map(([pb, n]) => `${para(n)} ${pb}`).join(" + ");
 }
 
@@ -58,17 +58,15 @@ export async function kesiftenAta(projectId: string, subId: string, contractId: 
 }
 
 export default function KesiftenSecModal({
-  projectId, canFin, initial = [], confirmLabel, onClose, onConfirm,
+  projectId, canFin, onClose, onConfirm,
 }: {
   projectId: string;
   canFin: boolean;
-  initial?: Secim[];
-  confirmLabel: string;
   onClose: () => void;
-  onConfirm: (secim: Secim[]) => Promise<void> | void;
+  onConfirm: (secim: Secim[]) => Promise<void>;
 }) {
   const [kalemler, setKalemler] = useState<KesifKalemi[] | null>(null);
-  const [secim, setSecim] = useState<Map<string, Secim>>(() => new Map(initial.map((s) => [s.kalem.id, s])));
+  const [secim, setSecim] = useState<Map<string, Secim>>(new Map());
   const [ara, setAra] = useState("");
   const [acik, setAcik] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -222,9 +220,9 @@ export default function KesiftenSecModal({
               className="rounded-md border border-beton-700 text-beton-300 text-sm px-4 py-2">
               Vazgeç
             </button>
-            <button type="button" onClick={onayla} disabled={busy || (!secilen.length && !initial.length)}
+            <button type="button" onClick={onayla} disabled={busy || !secilen.length}
               className="rounded-md bg-emniyet-500 hover:bg-emniyet-600 disabled:opacity-60 text-white-solid text-sm font-medium px-4 py-2">
-              {busy ? "Ekleniyor…" : confirmLabel}
+              {busy ? "Ekleniyor…" : "Cetvele ekle"}
             </button>
           </div>
           {err && <p className="w-full text-sm text-red-400">{err}</p>}
