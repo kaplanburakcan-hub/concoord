@@ -34,8 +34,6 @@ export default function SubcontractorsPage() {
   const [sel, setSel] = useState<string | null>(null);
   const [activeType, setActiveType] = useState<ActiveType>("taseron");
   const [err, setErr] = useState<string | null>(null);
-  // Sözleşme panelinden keşif kalemi eklenince cetvel yeniden yüklenir.
-  const [cetvelSurum, setCetvelSurum] = useState(0);
   const pid = current?.id;
 
   const load = useCallback(async () => {
@@ -104,10 +102,9 @@ export default function SubcontractorsPage() {
               projectId={pid!} subId={sel}
               canManage={can("contracts.upload")}
               canFin={can("progress_payments.view_financials")}
-              onItemsChanged={() => setCetvelSurum((n) => n + 1)}
             />
             <WorkItemPanel
-              projectId={pid!} subId={sel} surum={cetvelSurum}
+              projectId={pid!} subId={sel}
               canManage={can("contracts.upload")} canDelete={can("contracts.delete")}
               canFin={can("progress_payments.view_financials")}
             />
@@ -296,8 +293,8 @@ function TedarikciPanel({ projectId, tedarikciler, selected, onSelect, canManage
 }
 
 // ── İş Kalemi Paneli ──────────────────────────────────────────────────
-function WorkItemPanel({ projectId, subId, surum, canManage, canDelete, canFin }: {
-  projectId: string; subId: string; surum: number; canManage: boolean; canDelete: boolean; canFin: boolean;
+function WorkItemPanel({ projectId, subId, canManage, canDelete, canFin }: {
+  projectId: string; subId: string; canManage: boolean; canDelete: boolean; canFin: boolean;
 }) {
   const [secAcik, setSecAcik] = useState(false);
   const [items, setItems] = useState<WorkItem[]>([]);
@@ -315,7 +312,7 @@ function WorkItemPanel({ projectId, subId, surum, canManage, canDelete, canFin }
     } catch { setErr("Birim fiyat cetveli yüklenemedi."); }
   }, [projectId, subId]);
 
-  useEffect(() => { load(); }, [load, surum]);
+  useEffect(() => { load(); }, [load]);
 
   async function add() {
     if (!f.poz_no.trim() || !f.description.trim()) return;
@@ -429,7 +426,7 @@ function WorkItemPanel({ projectId, subId, surum, canManage, canDelete, canFin }
       )}
       {secAcik && (
         <KesiftenSecModal
-          projectId={projectId} canFin={canFin} confirmLabel="Cetvele ekle"
+          projectId={projectId} canFin={canFin}
           onClose={() => setSecAcik(false)}
           onConfirm={async (secim) => {
             setErr(null);

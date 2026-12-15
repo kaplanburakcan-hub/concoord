@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api/client";
-import KesiftenSecModal, { kesiftenAta, secimToplamlari, toplamMetni, type Secim } from "../../components/KesiftenSec";
 
 // Faz 11 — Sözleşme paneli.
 //
@@ -69,24 +68,17 @@ export default function ContractPanel({
   subId,
   canManage,
   canFin,
-  onItemsChanged,
 }: {
   projectId: string;
   subId: string;
   canManage: boolean;
   canFin: boolean;
-  onItemsChanged: () => void;
 }) {
   const [list, setList] = useState<Contract[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const [f, setF] = useState({ ...empty });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [secim, setSecim] = useState<Secim[]>([]);
-  const [secAcik, setSecAcik] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-  // Bedel alanına en son seçimden yazılan değer; elle girilen bedel ezilmez.
-  const otoBedel = useRef("");
 
   const load = useCallback(async () => {
     try {
@@ -104,25 +96,10 @@ export default function ContractPanel({
     load();
     setEditing(null);
     setF({ ...empty });
-    setSecim([]);
-    setMsg(null);
   }, [load]);
-
-  function secimAl(yeni: Secim[]) {
-    setSecim(yeni);
-    setSecAcik(false);
-    if (editing || !canFin) return;
-    const t = secimToplamlari(yeni);
-    // Farklı para birimleri toplanamaz.
-    const toplam = t.length === 1 ? String(t[0][1]) : "";
-    if (f.amount === "" || f.amount === otoBedel.current) setF({ ...f, amount: toplam });
-    otoBedel.current = toplam;
-  }
 
   function startEdit(c: Contract) {
     setEditing(c.id);
-    setSecim([]);
-    setMsg(null);
     setF({
       contract_no: c.contract_no,
       type: c.type,
@@ -146,7 +123,6 @@ export default function ContractPanel({
   async function save() {
     setBusy(true);
     setErr(null);
-    setMsg(null);
     const body: Record<string, unknown> = {
       subcontractor_id: subId,
       contract_no: f.contract_no.trim(),
@@ -166,7 +142,6 @@ export default function ContractPanel({
       vat_withholding_ratio: Number(f.vat_withholding_ratio) || 0,
       default_payment_method: f.default_payment_method || "",
     };
-    let cid = editing;
     try {
       if (editing) {
         const cur = list.find((c) => c.id === editing);
@@ -177,23 +152,8 @@ export default function ContractPanel({
           projectId,
         });
       } else {
-        const r = await api<{ contract: Contract }>(`/projects/${projectId}/contracts`, { method: "POST", body, projectId });
-        cid = r.contract.id;
+        await api(`/projects/${projectId}/contracts`, { method: "POST", body, projectId });
       }
-      if (secim.length && cid) {
-        try {
-          setMsg(await kesiftenAta(projectId, subId, cid, secim));
-          onItemsChanged();
-        } catch (e: any) {
-          // Sözleşme kaydedildi; tekrar denemede ikinci sözleşme açılmasın.
-          await load();
-          setEditing(cid);
-          const sebep = e?.api?.message ?? "";
-          setErr(`Sözleşme kaydedildi ama keşif kalemleri eklenemedi. ${sebep} "Güncelle" ile tekrar deneyin.`);
-          return;
-        }
-      }
-      setSecim([]);
       setEditing(null);
       setF({ ...empty });
       await load();
@@ -471,21 +431,6 @@ export default function ContractPanel({
             Dönem kontrolleri, süre uzatımı varsa uzatılmış bitiş tarihini esas alır.
           </p>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-beton-800 bg-beton-950 px-3 py-2">
-            <button
-              type="button"
-              onClick={() => setSecAcik(true)}
-              className="rounded border border-emniyet-500 text-emniyet-500 hover:bg-emniyet-500 hover:text-white-solid text-xs font-semibold px-2 py-1"
-            >
-              Keşiften seç
-            </button>
-            <span className="text-xs text-beton-400">
-              {secim.length
-                ? `${secim.length} kalem seçildi${canFin ? ` · ${toplamMetni(secim)}` : ""} — sözleşme kaydedilince birim fiyat cetveline eklenir.`
-                : "Sözleşmenin iş kalemlerini proje keşfinden seçebilirsiniz."}
-            </span>
-          </div>
-
           <div className="mt-3 flex gap-2">
             <button
               disabled={busy || !f.contract_no.trim()}
@@ -498,7 +443,6 @@ export default function ContractPanel({
               <button
                 onClick={() => {
                   setEditing(null);
-                  setSecim([]);
                   setF({ ...empty });
                 }}
                 className="rounded-md border border-beton-700 text-beton-300 text-sm px-4 py-2"
@@ -510,14 +454,7 @@ export default function ContractPanel({
         </div>
       )}
 
-      {msg && <p className="mt-2 text-sm text-emniyet-500">{msg}</p>}
       {err && <p className="mt-2 text-sm text-red-400">{err}</p>}
-      {secAcik && (
-        <KesiftenSecModal
-          projectId={projectId} canFin={canFin} initial={secim} confirmLabel="Seçimi kullan"
-          onClose={() => setSecAcik(false)} onConfirm={secimAl}
-        />
-      )}
     </div>
   );
 }
