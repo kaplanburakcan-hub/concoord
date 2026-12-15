@@ -42,6 +42,8 @@ const TEVKIFAT_SECENEKLERI: [string, string][] = [
   ["0.5", "5/10"], ["0.7", "7/10"], ["0.9", "9/10"], ["1", "Tam tevkifat"],
 ];
 
+const KDV_ORANLARI = ["1", "10", "20"];
+
 const PAYMENT_METHOD_LABEL: Record<string, string> = { nakit: "Nakit", havale: "Havale", cek: "Çek" };
 
 const empty = {
@@ -115,7 +117,7 @@ export default function ContractPanel({
       withholding_pct: String(c.withholding_pct ?? "5"),
       is_turu: c.is_turu ?? "yapim",
       vat_pct: String(c.vat_pct ?? 20),
-      vat_withholding_ratio: String(c.vat_withholding_ratio ?? 0),
+      vat_withholding_ratio: c.vat_pct === 0 ? "0" : String(c.vat_withholding_ratio ?? 0),
       default_payment_method: c.default_payment_method ?? "",
     });
   }
@@ -138,7 +140,7 @@ export default function ContractPanel({
       is_multi_year: f.is_multi_year,
       withholding_pct: Number(f.withholding_pct) || 0,
       is_turu: f.is_turu,
-      vat_pct: Number(String(f.vat_pct).replace(",", ".")) || 0,
+      vat_pct: Number(f.vat_pct),
       vat_withholding_ratio: Number(f.vat_withholding_ratio) || 0,
       default_payment_method: f.default_payment_method || "",
     };
@@ -163,6 +165,10 @@ export default function ContractPanel({
       setBusy(false);
     }
   }
+
+  const kdvIstisna = Number(f.vat_pct) === 0;
+  // Eski kayıtlarda farklı bir oran varsa (ör. 18) düzenlerken sessizce değişmesin.
+  const kdvSecenekleri = kdvIstisna || KDV_ORANLARI.includes(f.vat_pct) ? KDV_ORANLARI : [...KDV_ORANLARI, f.vat_pct];
 
   const inputCls =
     "w-full rounded-md bg-beton-950 border border-beton-800 px-2.5 py-1.5 text-sm text-beton-100 outline-none focus:border-emniyet-500";
@@ -394,17 +400,23 @@ export default function ContractPanel({
             </div>
             <div>
               <label className={labelCls}>KDV oranı %</label>
-              <input
-                className={inputCls}
-                inputMode="decimal"
+              <select
+                className={`${inputCls} disabled:opacity-50`}
+                data-testid="kdv-orani"
+                disabled={kdvIstisna}
                 value={f.vat_pct}
                 onChange={(e) => setF({ ...f, vat_pct: e.target.value })}
-              />
+              >
+                {kdvIstisna && <option value="0">İstisna (%0)</option>}
+                {kdvSecenekleri.map((v) => <option key={v} value={v}>%{v}</option>)}
+              </select>
             </div>
-            <div>
+            <div className={kdvIstisna ? "opacity-50" : ""}>
               <label className={labelCls}>KDV tevkifat oranı</label>
               <select
-                className={inputCls}
+                className={`${inputCls} disabled:cursor-not-allowed`}
+                data-testid="kdv-tevkifat"
+                disabled={kdvIstisna}
                 value={f.vat_withholding_ratio}
                 onChange={(e) => setF({ ...f, vat_withholding_ratio: e.target.value })}
               >
@@ -425,6 +437,18 @@ export default function ContractPanel({
                 </span>
               </span>
             </label>
+            <div className="mt-5">
+              <button
+                type="button"
+                aria-pressed={kdvIstisna}
+                onClick={() => setF({ ...f, vat_pct: kdvIstisna ? "20" : "0", vat_withholding_ratio: "0" })}
+                className={`rounded-md border border-emniyet-500 text-xs font-semibold px-3 py-2 ${
+                  kdvIstisna ? "bg-emniyet-500 text-white-solid" : "text-emniyet-500"
+                }`}
+              >
+                {kdvIstisna ? "✓ " : ""}KDV istisnası var
+              </button>
+            </div>
           </div>
 
           <p className="mt-2 text-[11px] text-beton-500">
