@@ -224,7 +224,7 @@ body {
   .ust-hava { display: flex; }
   .ust-ayrac { display: block; }
 }
-@container (min-width: 215px) and (max-width: 309.98px) {
+@container (min-width: 215px) and (max-width: 299.98px) {
   .hava-var .ust-tarih-uzun { display: none; }
   .hava-var .ust-tarih-kisa { display: inline; }
 }

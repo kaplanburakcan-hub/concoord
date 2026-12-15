@@ -319,14 +319,14 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
       <div className="flex flex-col min-w-0 app-canvas">
         <header
-          className="no-print h-16 flex items-center gap-3 px-5 sticky top-0 z-10 border-b"
+          className="no-print h-16 flex items-center gap-2 px-3 sm:gap-3 sm:px-5 sticky top-0 z-10 border-b"
           style={{ background: "var(--chrome-top)", color: "var(--chrome-text)", borderColor: "var(--chrome-border)" }}
         >
           <span className="md:hidden text-white"><Wordmark size={17} /></span>
 
           {projects.length > 0 && (
             <label
-              className="flex min-w-0 overflow-hidden items-center gap-2 rounded-[10px] px-3 py-2 border cursor-pointer"
+              className="flex min-w-0 overflow-hidden items-center gap-2 rounded-[10px] px-2 sm:px-3 py-2 border cursor-pointer"
               style={{ background: "rgba(255,255,255,.06)", borderColor: "var(--chrome-border)" }}
               title="Aktif proje"
             >
@@ -350,7 +350,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
           <HeaderClock />
 
-          <div className="ml-auto flex items-center gap-2.5">
+          <div className="ml-auto flex items-center gap-1.5 sm:gap-2.5">
             {/* Geniş ekranda bildirimler sağ kenar çubuğunda; zil yalnızca o bar gizliyken açılır liste sunar */}
             <div className="xl:hidden">
               <NotificationBell />
