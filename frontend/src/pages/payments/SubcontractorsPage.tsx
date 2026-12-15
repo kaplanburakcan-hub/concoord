@@ -387,10 +387,10 @@ function WorkItemPanel({ projectId, subId, canManage, canDelete, canFin }: {
         <tbody>
           {items.map((wi) => (
             <tr key={wi.id} className="border-b border-beton-800/50 text-beton-200">
-              <td className="py-1 pr-2 font-mono">{wi.poz_no}</td>
+              <td className="py-1 pr-2 font-mono whitespace-nowrap">{wi.poz_no}</td>
               <td className="py-1 pr-2">{wi.description}</td>
               <td className="py-1 pr-2">{wi.unit}</td>
-              <td className="py-1 pr-2 text-right tabular-nums">{wi.contract_qty}</td>
+              <td className="py-1 pr-2 text-right tabular-nums whitespace-nowrap">{wi.contract_qty.toLocaleString("tr-TR")}</td>
               {canFin && <td className="py-1 pr-2 text-right tabular-nums">{wi.unit_price?.toLocaleString("tr-TR")}</td>}
               {canFin && <td className="py-1 pr-2 text-right tabular-nums">{wi.contract_amount?.toLocaleString("tr-TR")}</td>}
               {canDelete && (
