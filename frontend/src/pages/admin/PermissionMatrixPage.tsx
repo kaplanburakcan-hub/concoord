@@ -23,39 +23,87 @@ export default function PermissionMatrixPage() {
   const [rows, setRows] = useState<MatrixRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // Toplu işlem ilerlemesi (ör. 12 / 48); null iken toplu işlem yok.
+  const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
 
   // Kullanıcı seçici (best-effort — manage_users izni yoksa sessizce boş kalır).
   useEffect(() => {
     api<{ users: User[] }>("/admin/users").then((r) => setUsers(r.users)).catch(() => {});
   }, []);
 
-  const load = useCallback(async () => {
-    if (!userId) return;
-    setLoading(true);
-    setErr(null);
-    try {
-      const qs = projectId ? `?project_id=${encodeURIComponent(projectId)}` : "";
-      const res = await api<{ matrix: MatrixRow[] }>(`/admin/users/${userId}/permissions${qs}`);
-      setRows(res.matrix);
-    } catch {
-      setErr("Matris yüklenemedi.");
-    } finally {
-      setLoading(false);
-    }
-  }, [userId, projectId]);
+  // silent: tabloyu "Yükleniyor…" ile değiştirmeden yenile — liste DOM'dan kalkarsa sayfa
+  // kısalır ve kaydırma en başa atar.
+  const load = useCallback(
+    async (silent = false) => {
+      if (!userId) return;
+      if (!silent) setLoading(true);
+      setErr(null);
+      try {
+        const qs = projectId ? `?project_id=${encodeURIComponent(projectId)}` : "";
+        const res = await api<{ matrix: MatrixRow[] }>(`/admin/users/${userId}/permissions${qs}`);
+        setRows(res.matrix);
+      } catch {
+        setErr("Matris yüklenemedi.");
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [userId, projectId],
+  );
 
   useEffect(() => {
     load();
   }, [load]);
 
-  async function setOverride(code: string, effect: "GRANT" | "DENY" | null) {
-    await api(`/admin/users/${userId}/permissions/${code}`, {
+  function putOverride(code: string, effect: "GRANT" | "DENY" | null) {
+    return api(`/admin/users/${userId}/permissions/${code}`, {
       method: "PUT",
       body: { project_id: projectId || null, effect },
     });
+  }
+
+  // Sunucudaki kuralın aynısı (DENY > GRANT > rol varsayılanı): ekran anında güncellenir,
+  // ardından sessiz yenileme API'nin nihai kararını yazar.
+  function applyLocal(codes: Set<string>, effect: "GRANT" | "DENY" | null) {
+    setRows((prev) =>
+      prev.map((r) =>
+        codes.has(r.code)
+          ? { ...r, override: effect, effective: effect === "DENY" ? false : effect === "GRANT" ? true : r.role_default }
+          : r,
+      ),
+    );
+  }
+
+  async function setOverride(code: string, effect: "GRANT" | "DENY" | null) {
+    applyLocal(new Set([code]), effect);
+    try {
+      await putOverride(code, effect);
+    } catch {
+      setErr("İzin kaydedilemedi; liste sunucudaki duruma döndürüldü.");
+    }
     // Sunucudan tekrar oku: nihai (effective) karar API tarafında hesaplanır —
     // "override'ın etkisi anında API'de doğrulanıyor" (Faz 1 kabul kriteri).
-    load();
+    load(true);
+  }
+
+  async function setMany(list: MatrixRow[], effect: "GRANT" | null, scopeLabel: string) {
+    const targets = list.filter((r) => r.override !== effect);
+    if (targets.length === 0) return;
+    const verb = effect === "GRANT" ? "izin verilsin" : "varsayılana döndürülsün";
+    if (!window.confirm(`${scopeLabel}: ${targets.length} izne ${verb} mi?`)) return;
+    applyLocal(new Set(targets.map((r) => r.code)), effect);
+    setBulk({ done: 0, total: targets.length });
+    let failed = 0;
+    // Toplu uç yok: tekil PUT'lar küçük gruplar hâlinde paralel gider.
+    for (let i = 0; i < targets.length; i += 6) {
+      const chunk = targets.slice(i, i + 6);
+      const results = await Promise.allSettled(chunk.map((r) => putOverride(r.code, effect)));
+      failed += results.filter((x) => x.status === "rejected").length;
+      setBulk({ done: Math.min(i + chunk.length, targets.length), total: targets.length });
+    }
+    setBulk(null);
+    if (failed) setErr(`${failed} izin kaydedilemedi; liste sunucudaki duruma döndürüldü.`);
+    load(true);
   }
 
   const grouped = useMemo(() => {
@@ -112,11 +160,51 @@ export default function PermissionMatrixPage() {
       ) : loading ? (
         <p className="mt-8 text-beton-400 text-sm">Yükleniyor…</p>
       ) : (
-        <div className="mt-6 space-y-6">
+        <>
+        <div className="mt-6 flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setMany(rows, "GRANT", "Tüm modüller")}
+            disabled={!!bulk || rows.length === 0}
+            className="rounded-md border border-emniyet-500/60 bg-emniyet-500/10 px-3 py-1.5 text-sm font-semibold text-emniyet-500 transition hover:bg-emniyet-500/20 disabled:opacity-50"
+          >
+            Tümüne izin ver
+          </button>
+          <button
+            onClick={() => setMany(rows, null, "Tüm modüller")}
+            disabled={!!bulk || rows.length === 0}
+            className="rounded-md border border-beton-800 px-3 py-1.5 text-sm text-beton-200 transition hover:bg-beton-800 disabled:opacity-50"
+          >
+            Tümünü varsayılan yap
+          </button>
+          {bulk ? (
+            <span className="text-xs text-beton-400">Kaydediliyor… {bulk.done} / {bulk.total}</span>
+          ) : (
+            <span className="text-xs text-beton-400">
+              {rows.filter((r) => r.override).length} özel ayar · {rows.filter((r) => r.effective).length} / {rows.length} izin etkin
+            </span>
+          )}
+        </div>
+        <div className="mt-4 space-y-6">
           {Object.entries(grouped).map(([mod, list]) => (
             <div key={mod} className="border border-beton-800 rounded-lg overflow-hidden">
-              <div className="bg-beton-900 px-4 py-2 font-mono text-xs tracking-wider text-emniyet-500 uppercase">
-                {mod}
+              <div className="bg-beton-900 px-4 py-2 flex items-center justify-between gap-3">
+                <span className="font-mono text-xs tracking-wider text-emniyet-500 uppercase">{mod}</span>
+                <span className="flex gap-1">
+                  <button
+                    onClick={() => setMany(list, "GRANT", mod.toUpperCase())}
+                    disabled={!!bulk}
+                    className="rounded px-2 py-0.5 text-[11px] text-beton-400 hover:bg-beton-800 hover:text-emniyet-500 disabled:opacity-50"
+                  >
+                    Modüle izin ver
+                  </button>
+                  <button
+                    onClick={() => setMany(list, null, mod.toUpperCase())}
+                    disabled={!!bulk}
+                    className="rounded px-2 py-0.5 text-[11px] text-beton-400 hover:bg-beton-800 hover:text-beton-200 disabled:opacity-50"
+                  >
+                    Varsayılana döndür
+                  </button>
+                </span>
               </div>
               <table className="w-full text-sm">
                 <tbody>
@@ -147,6 +235,7 @@ export default function PermissionMatrixPage() {
             </div>
           ))}
         </div>
+        </>
       )}
     </div>
   );
