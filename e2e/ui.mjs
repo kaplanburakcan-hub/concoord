@@ -46,15 +46,7 @@ await page.locator("form input").nth(0).fill("admin@ipks.local");
 await page.locator("form input[type=password]").fill(process.env.ADMIN_PASS);
 await page.locator("button[type=submit]").click();
 await page.locator("form input[type=password]").waitFor({ state: "detached" });
-await page.goto(URL_ + "/subcontractors");
-if (!(await page.getByText("Birim Fiyat Cetveli").count())) {
-  await page.waitForTimeout(3000);
-  if (!(await page.getByText("Birim Fiyat Cetveli").count())) {
-    const links = await page.locator("a").evaluateAll((a) => a.map((x) => x.getAttribute("href")));
-    console.log("LINKS", links.join(" "));
-    await page.locator('a[href*="taseron"], a[href*="subcontract"]').first().click();
-  }
-}
+await page.goto(URL_ + "/taseronlar");
 await page.getByText("Birim Fiyat Cetveli").waitFor();
 
 const dlg = page.getByRole("dialog");
