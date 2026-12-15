@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api/client";
-import KesiftenSecModal, { kesiftenAta, secimToplamlari, toplamMetni, type Secim } from "../../components/KesiftenSec";
 
 // Faz 11 — Sözleşme paneli.
 //
@@ -43,6 +42,8 @@ const TEVKIFAT_SECENEKLERI: [string, string][] = [
   ["0.5", "5/10"], ["0.7", "7/10"], ["0.9", "9/10"], ["1", "Tam tevkifat"],
 ];
 
+const KDV_ORANLARI = ["1", "10", "20"];
+
 const PAYMENT_METHOD_LABEL: Record<string, string> = { nakit: "Nakit", havale: "Havale", cek: "Çek" };
 
 const empty = {
@@ -69,24 +70,17 @@ export default function ContractPanel({
   subId,
   canManage,
   canFin,
-  onItemsChanged,
 }: {
   projectId: string;
   subId: string;
   canManage: boolean;
   canFin: boolean;
-  onItemsChanged: () => void;
 }) {
   const [list, setList] = useState<Contract[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const [f, setF] = useState({ ...empty });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [secim, setSecim] = useState<Secim[]>([]);
-  const [secAcik, setSecAcik] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-  // Bedel alanına en son seçimden yazılan değer; elle girilen bedel ezilmez.
-  const otoBedel = useRef("");
 
   const load = useCallback(async () => {
     try {
@@ -104,25 +98,10 @@ export default function ContractPanel({
     load();
     setEditing(null);
     setF({ ...empty });
-    setSecim([]);
-    setMsg(null);
   }, [load]);
-
-  function secimAl(yeni: Secim[]) {
-    setSecim(yeni);
-    setSecAcik(false);
-    if (editing || !canFin) return;
-    const t = secimToplamlari(yeni);
-    // Farklı para birimleri toplanamaz.
-    const toplam = t.length === 1 ? String(t[0][1]) : "";
-    if (f.amount === "" || f.amount === otoBedel.current) setF({ ...f, amount: toplam });
-    otoBedel.current = toplam;
-  }
 
   function startEdit(c: Contract) {
     setEditing(c.id);
-    setSecim([]);
-    setMsg(null);
     setF({
       contract_no: c.contract_no,
       type: c.type,
@@ -138,7 +117,7 @@ export default function ContractPanel({
       withholding_pct: String(c.withholding_pct ?? "5"),
       is_turu: c.is_turu ?? "yapim",
       vat_pct: String(c.vat_pct ?? 20),
-      vat_withholding_ratio: String(c.vat_withholding_ratio ?? 0),
+      vat_withholding_ratio: c.vat_pct === 0 ? "0" : String(c.vat_withholding_ratio ?? 0),
       default_payment_method: c.default_payment_method ?? "",
     });
   }
@@ -146,7 +125,6 @@ export default function ContractPanel({
   async function save() {
     setBusy(true);
     setErr(null);
-    setMsg(null);
     const body: Record<string, unknown> = {
       subcontractor_id: subId,
       contract_no: f.contract_no.trim(),
@@ -162,11 +140,10 @@ export default function ContractPanel({
       is_multi_year: f.is_multi_year,
       withholding_pct: Number(f.withholding_pct) || 0,
       is_turu: f.is_turu,
-      vat_pct: Number(String(f.vat_pct).replace(",", ".")) || 0,
+      vat_pct: Number(f.vat_pct),
       vat_withholding_ratio: Number(f.vat_withholding_ratio) || 0,
       default_payment_method: f.default_payment_method || "",
     };
-    let cid = editing;
     try {
       if (editing) {
         const cur = list.find((c) => c.id === editing);
@@ -177,23 +154,8 @@ export default function ContractPanel({
           projectId,
         });
       } else {
-        const r = await api<{ contract: Contract }>(`/projects/${projectId}/contracts`, { method: "POST", body, projectId });
-        cid = r.contract.id;
+        await api(`/projects/${projectId}/contracts`, { method: "POST", body, projectId });
       }
-      if (secim.length && cid) {
-        try {
-          setMsg(await kesiftenAta(projectId, subId, cid, secim));
-          onItemsChanged();
-        } catch (e: any) {
-          // Sözleşme kaydedildi; tekrar denemede ikinci sözleşme açılmasın.
-          await load();
-          setEditing(cid);
-          const sebep = e?.api?.message ?? "";
-          setErr(`Sözleşme kaydedildi ama keşif kalemleri eklenemedi. ${sebep} "Güncelle" ile tekrar deneyin.`);
-          return;
-        }
-      }
-      setSecim([]);
       setEditing(null);
       setF({ ...empty });
       await load();
@@ -203,6 +165,10 @@ export default function ContractPanel({
       setBusy(false);
     }
   }
+
+  const kdvIstisna = Number(f.vat_pct) === 0;
+  // Eski kayıtlarda farklı bir oran varsa (ör. 18) düzenlerken sessizce değişmesin.
+  const kdvSecenekleri = kdvIstisna || KDV_ORANLARI.includes(f.vat_pct) ? KDV_ORANLARI : [...KDV_ORANLARI, f.vat_pct];
 
   const inputCls =
     "w-full rounded-md bg-beton-950 border border-beton-800 px-2.5 py-1.5 text-sm text-beton-100 outline-none focus:border-emniyet-500";
@@ -434,17 +400,23 @@ export default function ContractPanel({
             </div>
             <div>
               <label className={labelCls}>KDV oranı %</label>
-              <input
-                className={inputCls}
-                inputMode="decimal"
+              <select
+                className={`${inputCls} disabled:opacity-50`}
+                data-testid="kdv-orani"
+                disabled={kdvIstisna}
                 value={f.vat_pct}
                 onChange={(e) => setF({ ...f, vat_pct: e.target.value })}
-              />
+              >
+                {kdvIstisna && <option value="0">İstisna (%0)</option>}
+                {kdvSecenekleri.map((v) => <option key={v} value={v}>%{v}</option>)}
+              </select>
             </div>
-            <div>
+            <div className={kdvIstisna ? "opacity-50" : ""}>
               <label className={labelCls}>KDV tevkifat oranı</label>
               <select
-                className={inputCls}
+                className={`${inputCls} disabled:cursor-not-allowed`}
+                data-testid="kdv-tevkifat"
+                disabled={kdvIstisna}
                 value={f.vat_withholding_ratio}
                 onChange={(e) => setF({ ...f, vat_withholding_ratio: e.target.value })}
               >
@@ -465,26 +437,23 @@ export default function ContractPanel({
                 </span>
               </span>
             </label>
+            <div className="mt-5">
+              <button
+                type="button"
+                aria-pressed={kdvIstisna}
+                onClick={() => setF({ ...f, vat_pct: kdvIstisna ? "20" : "0", vat_withholding_ratio: "0" })}
+                className={`rounded-md border border-emniyet-500 text-xs font-semibold px-3 py-2 ${
+                  kdvIstisna ? "bg-emniyet-500 text-white-solid" : "text-emniyet-500"
+                }`}
+              >
+                {kdvIstisna ? "✓ " : ""}KDV istisnası var
+              </button>
+            </div>
           </div>
 
           <p className="mt-2 text-[11px] text-beton-500">
             Dönem kontrolleri, süre uzatımı varsa uzatılmış bitiş tarihini esas alır.
           </p>
-
-          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-beton-800 bg-beton-950 px-3 py-2">
-            <button
-              type="button"
-              onClick={() => setSecAcik(true)}
-              className="rounded border border-emniyet-500 text-emniyet-500 hover:bg-emniyet-500 hover:text-white-solid text-xs font-semibold px-2 py-1"
-            >
-              Keşiften seç
-            </button>
-            <span className="text-xs text-beton-400">
-              {secim.length
-                ? `${secim.length} kalem seçildi${canFin ? ` · ${toplamMetni(secim)}` : ""} — sözleşme kaydedilince birim fiyat cetveline eklenir.`
-                : "Sözleşmenin iş kalemlerini proje keşfinden seçebilirsiniz."}
-            </span>
-          </div>
 
           <div className="mt-3 flex gap-2">
             <button
@@ -498,7 +467,6 @@ export default function ContractPanel({
               <button
                 onClick={() => {
                   setEditing(null);
-                  setSecim([]);
                   setF({ ...empty });
                 }}
                 className="rounded-md border border-beton-700 text-beton-300 text-sm px-4 py-2"
@@ -510,14 +478,7 @@ export default function ContractPanel({
         </div>
       )}
 
-      {msg && <p className="mt-2 text-sm text-emniyet-500">{msg}</p>}
       {err && <p className="mt-2 text-sm text-red-400">{err}</p>}
-      {secAcik && (
-        <KesiftenSecModal
-          projectId={projectId} canFin={canFin} initial={secim} confirmLabel="Seçimi kullan"
-          onClose={() => setSecAcik(false)} onConfirm={secimAl}
-        />
-      )}
     </div>
   );
 }
