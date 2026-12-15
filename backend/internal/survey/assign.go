@@ -76,8 +76,9 @@ func (h *Handler) AssignSubcontractor(w http.ResponseWriter, r *http.Request) {
 	var item Item
 	var workItemID *string
 	if err := tx.QueryRow(ctx, `
-		SELECT kategori, COALESCE(poz_no,''), tanim, birim, miktar, birim_fiyat, work_item_id
-		FROM project_survey_items WHERE id=$1 AND project_id=$2 FOR UPDATE`,
+		SELECT kategori, COALESCE(poz_no,''), tanim, birim, miktar, birim_fiyat,
+		       (SELECT wi.id::text FROM work_items wi WHERE wi.id = psi.work_item_id AND wi.deleted_at IS NULL)
+		FROM project_survey_items psi WHERE id=$1 AND project_id=$2 FOR UPDATE`,
 		itemID, pid,
 	).Scan(&item.Kategori, &item.PozNo, &item.Tanim, &item.Birim, &item.Miktar, &item.BirimFiyat, &workItemID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

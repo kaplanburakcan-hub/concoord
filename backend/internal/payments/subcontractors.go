@@ -1030,6 +1030,12 @@ func (h *Handler) DeleteWorkItem(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, http.StatusNotFound, httpx.CodeNotFound, "Poz bulunamadı.", nil)
 		return
 	}
+	// Poz silinince keşif kalemi yeniden seçilebilir olsun (soft delete'te
+	// ON DELETE SET NULL çalışmaz).
+	if _, err := h.pool.Exec(r.Context(),
+		`UPDATE project_survey_items SET work_item_id=NULL, updated_at=now() WHERE work_item_id=$1`, wid); err != nil {
+		h.log.Error("keşif bağı kaldırılamadı", "err", err)
+	}
 	m := audit.MetaFrom(r.Context())
 	h.rec.Record(r.Context(), audit.Entry{
 		ActorID: m.ActorID, Entity: "work_items", EntityID: wid.String(), Action: audit.ActionDelete,

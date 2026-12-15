@@ -4,6 +4,7 @@ import { api, apiUpload, describeLoadError } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
 import { useProjects } from "../ProjectContext";
 import ContractPanel from "./ContractPanel";
+import KesiftenSecModal, { kesiftenAta } from "../../components/KesiftenSec";
 
 type Sub = {
   id: string; company_name: string; tax_no?: string; contact_person?: string;
@@ -33,6 +34,8 @@ export default function SubcontractorsPage() {
   const [sel, setSel] = useState<string | null>(null);
   const [activeType, setActiveType] = useState<ActiveType>("taseron");
   const [err, setErr] = useState<string | null>(null);
+  // Sözleşme panelinden keşif kalemi eklenince cetvel yeniden yüklenir.
+  const [cetvelSurum, setCetvelSurum] = useState(0);
   const pid = current?.id;
 
   const load = useCallback(async () => {
@@ -101,9 +104,10 @@ export default function SubcontractorsPage() {
               projectId={pid!} subId={sel}
               canManage={can("contracts.upload")}
               canFin={can("progress_payments.view_financials")}
+              onItemsChanged={() => setCetvelSurum((n) => n + 1)}
             />
             <WorkItemPanel
-              projectId={pid!} subId={sel}
+              projectId={pid!} subId={sel} surum={cetvelSurum}
               canManage={can("contracts.upload")} canDelete={can("contracts.delete")}
               canFin={can("progress_payments.view_financials")}
             />
@@ -292,9 +296,10 @@ function TedarikciPanel({ projectId, tedarikciler, selected, onSelect, canManage
 }
 
 // ── İş Kalemi Paneli ──────────────────────────────────────────────────
-function WorkItemPanel({ projectId, subId, canManage, canDelete, canFin }: {
-  projectId: string; subId: string; canManage: boolean; canDelete: boolean; canFin: boolean;
+function WorkItemPanel({ projectId, subId, surum, canManage, canDelete, canFin }: {
+  projectId: string; subId: string; surum: number; canManage: boolean; canDelete: boolean; canFin: boolean;
 }) {
+  const [secAcik, setSecAcik] = useState(false);
   const [items, setItems] = useState<WorkItem[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -310,7 +315,7 @@ function WorkItemPanel({ projectId, subId, canManage, canDelete, canFin }: {
     } catch { setErr("Birim fiyat cetveli yüklenemedi."); }
   }, [projectId, subId]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, surum]);
 
   async function add() {
     if (!f.poz_no.trim() || !f.description.trim()) return;
@@ -358,6 +363,12 @@ function WorkItemPanel({ projectId, subId, canManage, canDelete, canFin }: {
             >
               Excel/CSV İçe Aktar
             </button>
+            <button
+              onClick={() => setSecAcik(true)}
+              className="rounded bg-emniyet-500 hover:bg-emniyet-600 text-white-solid text-xs font-semibold px-2 py-1"
+            >
+              Keşiften seç
+            </button>
           </div>
         )}
       </div>
@@ -393,7 +404,7 @@ function WorkItemPanel({ projectId, subId, canManage, canDelete, canFin }: {
             </tr>
           ))}
           {!items.length && (
-            <tr><td colSpan={7} className="py-3 text-beton-400 text-center">Poz yok. Elle ekleyin veya içe aktarın.</td></tr>
+            <tr><td colSpan={7} className="py-3 text-beton-400 text-center">Poz yok. Keşiften seçin, elle ekleyin veya içe aktarın.</td></tr>
           )}
         </tbody>
       </table>
@@ -415,6 +426,18 @@ function WorkItemPanel({ projectId, subId, canManage, canDelete, canFin }: {
             Poz Ekle
           </button>
         </div>
+      )}
+      {secAcik && (
+        <KesiftenSecModal
+          projectId={projectId} canFin={canFin} confirmLabel="Cetvele ekle"
+          onClose={() => setSecAcik(false)}
+          onConfirm={async (secim) => {
+            setErr(null);
+            setMsg(await kesiftenAta(projectId, subId, null, secim));
+            setSecAcik(false);
+            load();
+          }}
+        />
       )}
     </div>
   );
