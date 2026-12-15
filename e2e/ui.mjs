@@ -53,7 +53,7 @@ for (const theme of ["light"]) for (const w of [390, 768, 800, 900, 1024, 1180, 
       width: clock ? Math.round(clock.r - clock.l) : 0,
     };
   });
-  const ok = !r.overlaps && r.codeFits && r.weatherInside && r.selector >= 40 && r.headerFits && r.dateFits && r.weatherFits && (w < 768 ? !r.clockShown : r.clockShown);
+  const ok = !r.overlaps && r.codeFits && r.weatherInside && r.selector >= 60 && r.headerFits && r.dateFits && r.weatherFits && (w < 768 ? !r.clockShown : r.clockShown);
   check(ok, `${w}px: kutu ${r.width}px, hava ${r.weather ? "var" : "yok"}, seçici ${r.selector}px, "${r.text}" ${ok ? "" : JSON.stringify(r)}`);
   await page.locator("header").screenshot({ path: `e2e/ekran/ust-${w}.jpg`, type: "jpeg", quality: 80 });
 }
