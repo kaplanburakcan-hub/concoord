@@ -2,7 +2,7 @@ name: test
 
 on:
   push:
-    branches: [yuvarlama-2-hane, kesif-gizli-kalemler, proje-formu-iyilestirme, kdv-istisna]
+    branches: [yuvarlama-2-hane, kesif-gizli-kalemler, proje-formu-iyilestirme, ust-bar-saat, taseron-genis-sayfa]
   pull_request:
 
 permissions:

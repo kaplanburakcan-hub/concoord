@@ -386,8 +386,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
           {/* Panel v3 sayfaları ("/" ve "/proje/ozet") kesintisiz, geniş bir
               levha (bkz. Dashboard.tsx / ProjectSummaryPage.tsx) — diğer tüm
               sayfalardaki max-w-6xl okunabilirlik sınırı burada gereksiz yere
-              boşluk bırakıyordu, bu yüzden bu iki sayfada kaldırıldı. */}
-          <div className={((pathname === "/" || pathname === "/proje/ozet") ? "max-w-[1600px]" : "max-w-6xl") + " w-full mx-auto px-6 py-8"}>
+              boşluk bırakıyordu, bu yüzden bu iki sayfada kaldırıldı.
+              "/taseronlar" birim fiyat cetveli için tüm genişliği kullanır. */}
+          <div className={(pathname === "/taseronlar" ? "max-w-none" : (pathname === "/" || pathname === "/proje/ozet") ? "max-w-[1600px]" : "max-w-6xl") + " w-full mx-auto px-6 py-8"}>
             {children}
           </div>
         </main>
