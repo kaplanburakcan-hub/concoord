@@ -659,6 +659,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			pr.With(mw.RequirePermission("projects.edit")).Delete("/projects/{projectID}/survey-items", surveyH.DeleteAll)
 			pr.With(mw.RequirePermission("contracts.upload")).Post("/projects/{projectID}/survey-items/{id}/assign-subcontractor", surveyH.AssignSubcontractor)
 			pr.With(mw.RequirePermission("contracts.upload")).Post("/projects/{projectID}/survey-items/{id}/unassign", surveyH.Unassign)
+			pr.With(mw.RequirePermission("contracts.upload")).Post("/projects/{projectID}/survey-items/assign-bulk", surveyH.AssignBulk)
 		})
 
 		// ---- Faz 20: Tasarım ve Projeler ----
