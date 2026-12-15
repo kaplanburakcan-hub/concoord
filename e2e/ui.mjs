@@ -1,5 +1,6 @@
 import { chromium } from "playwright";
 import fs from "node:fs";
+import { execFileSync } from "node:child_process";
 
 const URL_ = "http://localhost:5173", API = "http://localhost:8080/api/v1";
 fs.mkdirSync("e2e/ekran", { recursive: true });
@@ -32,7 +33,9 @@ await item("Betonarme", "15.150", "C30 beton dökülmesi", 1250.5, 3200, "A Blok
 await item("Betonarme", "15.150", "C30 beton dökülmesi", 800, 3200, "B Blok", 1);
 await item("Betonarme", "", "Nervürlü demir", 95, 30000, "", 2);
 await item("Mimari", "18.001", "Tuğla duvar", 400, 650.25);
-for (let i = 0; i < 610; i++) await item("Mekanik", `M.${i}`, `Mekanik imalat ${i}`, 1, 10, "", i);
+execFileSync("psql", [process.env.IPKS_DB_DSN, "-v", "ON_ERROR_STOP=1", "-c",
+  `INSERT INTO project_survey_items (project_id, kategori, poz_no, tanim, birim, miktar, birim_fiyat, sira)
+   SELECT '${pid}', 'Mekanik', 'M.'||i, 'Mekanik imalat '||i, 'ad', 1, 10, i FROM generate_series(0,609) i`]);
 
 const cetvel = async () => (await call("GET", `/projects/${pid}/subcontractors/${sid}/work-items`)).work_items;
 const kesif = async () => (await call("GET", `/projects/${pid}/survey-items`)).items;
