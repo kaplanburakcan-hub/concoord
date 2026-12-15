@@ -54,9 +54,9 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.db.Query(r.Context(), `
 		SELECT psi.id, psi.project_id, psi.kategori, COALESCE(psi.poz_no,''), psi.tanim,
 		       psi.birim, psi.miktar, psi.birim_fiyat, COALESCE(psi.para_birimi,'TRY'),
-		       COALESCE(psi.aciklama,''), psi.sira, psi.work_item_id, s.company_name
+		       COALESCE(psi.aciklama,''), psi.sira, wi.id, s.company_name
 		FROM project_survey_items psi
-		LEFT JOIN work_items wi ON wi.id = psi.work_item_id
+		LEFT JOIN work_items wi ON wi.id = psi.work_item_id AND wi.deleted_at IS NULL
 		LEFT JOIN subcontractors s ON s.id = wi.subcontractor_id
 		WHERE psi.project_id=$1
 		ORDER BY psi.kategori, psi.sira, psi.tanim`, pid)
