@@ -326,11 +326,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
           {projects.length > 0 && (
             <label
-              className="flex min-w-0 items-center gap-2 rounded-[10px] px-3 py-2 border cursor-pointer"
+              className="flex min-w-0 overflow-hidden items-center gap-2 rounded-[10px] px-3 py-2 border cursor-pointer"
               style={{ background: "rgba(255,255,255,.06)", borderColor: "var(--chrome-border)" }}
               title="Aktif proje"
             >
-              <span className="shrink-0 whitespace-nowrap text-[11.5px] font-medium" style={{ color: "var(--group-accent)" }}>
+              <span className="hidden lg:inline shrink-0 whitespace-nowrap text-[11.5px] font-medium" style={{ color: "var(--group-accent)" }}>
                 {current?.code ?? "PROJE"}
               </span>
               <select

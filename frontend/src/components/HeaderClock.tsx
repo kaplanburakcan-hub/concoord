@@ -186,10 +186,10 @@ export default function HeaderClock() {
       className="hidden md:flex flex-1 min-w-[112px] py-1.5 rounded-[10px] px-2 border"
       style={{ background: "rgba(255,255,255,.05)", borderColor: "var(--chrome-border)", containerType: "inline-size" }}
     >
-    <div className="flex w-full items-center justify-center gap-4 whitespace-nowrap">
+    <div className={`flex w-full items-center justify-center gap-3 whitespace-nowrap ${weather ? "hava-var" : ""}`}>
       {weather && w && (
         <>
-          <div data-testid="ust-hava" className="hidden [@container(min-width:290px)]:flex items-center gap-2.5 shrink-0" title={`${konumAdi} · ${w.label}`}>
+          <div data-testid="ust-hava" className="ust-hava items-center gap-2.5 shrink-0" title={`${konumAdi} · ${w.label}`}>
             <span style={{ color: "var(--group-accent)", width: 24, height: 24, display: "block" }}>{w.icon}</span>
             <div className="flex flex-col gap-0.5 leading-none">
               <div className="flex items-baseline gap-1.5">
@@ -212,13 +212,13 @@ export default function HeaderClock() {
               </div>
             </div>
           </div>
-          <span className="hidden [@container(min-width:290px)]:block w-px self-stretch shrink-0" style={{ background: "var(--chrome-border)" }} />
+          <span className="ust-ayrac w-px self-stretch shrink-0" style={{ background: "var(--chrome-border)" }} />
         </>
       )}
       <div data-testid="ust-tarih" className="flex flex-col items-center gap-0.5 leading-none shrink-0">
         <span className="text-[10.5px] font-medium" style={{ color: "var(--chrome-text-2)" }}>
-          <span className="[@container(min-width:160px)]:hidden">{shortDate}</span>
-          <span className="hidden [@container(min-width:160px)]:inline">{date}</span>
+          <span className="ust-tarih-kisa">{shortDate}</span>
+          <span className="ust-tarih-uzun">{date}</span>
         </span>
         <span
           className="text-[21px] font-bold tabular-nums"
