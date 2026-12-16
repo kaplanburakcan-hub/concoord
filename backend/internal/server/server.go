@@ -259,6 +259,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 				u.Get("/users/{id}", adminH.GetUser)
 				u.Patch("/users/{id}", adminH.UpdateUser)
 				u.Delete("/users/{id}", adminH.DeleteUser)
+				u.Put("/users/{id}/password", adminH.SetPassword)
 			})
 
 			// İzin/rol yönetimi (matris + override)

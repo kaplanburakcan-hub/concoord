@@ -107,6 +107,7 @@ export default function UsersPage() {
                       >
                         {u.is_active ? "Pasife al" : "Aktife al"}
                       </button>
+                      <PasswordCell user={u} />
                     </div>
                   </Td>
                   <Td>
@@ -219,4 +220,85 @@ function Th({ children }: { children: ReactNode }) {
 }
 function Td({ children, className = "" }: { children: ReactNode; className?: string }) {
   return <td className={"px-4 py-2 " + className}>{children}</td>;
+}
+
+// Yönetici, kullanıcının parolasını doğrudan belirler (en az 8 karakter).
+function PasswordCell({ user }: { user: UserRow }) {
+  const [editing, setEditing] = useState(false);
+  const [pw, setPw] = useState("");
+  const [pw2, setPw2] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [ok, setOk] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  function close() {
+    setEditing(false);
+    setPw("");
+    setPw2("");
+    setMsg(null);
+  }
+
+  async function save() {
+    if (pw.length < 8) return setMsg("Parola en az 8 karakter olmalı.");
+    if (pw !== pw2) return setMsg("Parolalar eşleşmiyor.");
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api(`/admin/users/${user.id}/password`, { method: "PUT", body: { password: pw } });
+      setOk(true);
+      setMsg(`Parola güncellendi. ${user.full_name} için açık oturumlar kapatıldı.`);
+      setPw("");
+      setPw2("");
+      setEditing(false);
+    } catch {
+      setOk(false);
+      setMsg("Parola güncellenemedi.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!editing) {
+    return (
+      <span className="inline-flex flex-col">
+        <button
+          onClick={() => { setOk(false); setMsg(null); setEditing(true); }}
+          className="text-xs text-emniyet-400 hover:text-emniyet-300"
+        >
+          Şifre belirle
+        </button>
+        {msg && <span className={`text-[11px] ${ok ? "text-emniyet-400" : "text-red-400"}`}>{msg}</span>}
+      </span>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border border-beton-800 bg-beton-900 p-2">
+      <input
+        type="password"
+        placeholder="Yeni parola (≥8)"
+        value={pw}
+        onChange={(e) => setPw(e.target.value)}
+        className="rounded bg-beton-950 border border-beton-800 px-2 py-1 text-xs text-beton-200 outline-none focus:border-emniyet-500"
+      />
+      <input
+        type="password"
+        placeholder="Parola tekrar"
+        value={pw2}
+        onChange={(e) => setPw2(e.target.value)}
+        className="rounded bg-beton-950 border border-beton-800 px-2 py-1 text-xs text-beton-200 outline-none focus:border-emniyet-500"
+      />
+      {msg && <span className="text-[11px] text-red-400">{msg}</span>}
+      <div className="flex gap-2">
+        <button
+          onClick={save}
+          disabled={busy}
+          className="rounded bg-emniyet-500 hover:bg-emniyet-600 text-white-solid text-xs font-semibold px-2 py-1 disabled:opacity-50"
+        >
+          {busy ? "Kaydediliyor…" : "Kaydet"}
+        </button>
+        <button onClick={close} className="text-xs text-beton-500 hover:text-beton-300">İptal</button>
+      </div>
+    </div>
+  );
 }

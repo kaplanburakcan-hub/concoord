@@ -677,3 +677,65 @@ func normTitle(t *string) *string {
 	}
 	return &v
 }
+
+type setPasswordReq struct {
+	Password string `json:"password"`
+}
+
+// SetPassword: yönetici, bir kullanıcının parolasını doğrudan belirler.
+// Kullanıcının açık oturumları (refresh token) kapatılır; işlem denetim kaydına yazılır.
+func (h *Handler) SetPassword(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r, "id")
+	if !ok {
+		return
+	}
+	var req setPasswordReq
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	if len(req.Password) < 8 {
+		httpx.ValidationFailed(w, r, map[string]string{"password": "en az 8 karakter"})
+		return
+	}
+	hash, err := auth.HashPassword(req.Password)
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	tx, err := h.pool.Begin(r.Context())
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	defer tx.Rollback(r.Context())
+
+	ct, err := tx.Exec(r.Context(),
+		`UPDATE users SET password_hash=$2, row_version=row_version+1 WHERE id=$1 AND deleted_at IS NULL`, id, hash)
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	if ct.RowsAffected() == 0 {
+		httpx.Error(w, r, http.StatusNotFound, httpx.CodeNotFound, "Kullanıcı bulunamadı.", nil)
+		return
+	}
+	if _, err := tx.Exec(r.Context(),
+		`UPDATE refresh_tokens SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL`, id); err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	m := audit.MetaFrom(r.Context())
+	if err := h.rec.RecordTx(r.Context(), tx, audit.Entry{
+		ActorID: m.ActorID, Entity: "users", EntityID: id.String(), Action: audit.ActionUpdate,
+		After: map[string]interface{}{"password": "yönetici tarafından belirlendi"},
+		IP:    m.IP, ReqID: m.ReqID,
+	}); err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
