@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../api/client";
+import { TutarAlani, tutarSayisi } from "../../components/TutarInput";
 import { useAuth } from "../../auth/AuthContext";
 import { useProjects, type Project } from "../ProjectContext";
 
@@ -133,7 +134,7 @@ function NewProjectForm({ onCreated }: { onCreated: (id: string) => void }) {
     setBusy(true);
     try {
       const body: Record<string, unknown> = { ...f };
-      if (amounts.contract_amount.trim() !== "") body.contract_amount = Number(amounts.contract_amount);
+      if (amounts.contract_amount.trim() !== "") body.contract_amount = tutarSayisi(amounts.contract_amount);
       if (amounts.budget_total.trim() !== "") body.budget_total = Number(amounts.budget_total);
       const res = await api<{ project: Project }>("/projects", { method: "POST", body });
       onCreated(res.project.id);
@@ -166,12 +167,9 @@ function NewProjectForm({ onCreated }: { onCreated: (id: string) => void }) {
       ))}
       <div>
         <label className="block text-xs text-beton-400 mb-1">Sözleşme bedeli</label>
-        <input
-          type="number"
-          min="0"
-          step="any"
+        <TutarAlani
           value={amounts.contract_amount}
-          onChange={(e) => setAmounts({ ...amounts, contract_amount: e.target.value })}
+          onChange={(v) => setAmounts({ ...amounts, contract_amount: v })}
           className="w-full rounded-md bg-beton-950 border border-beton-800 px-3 py-1.5 text-sm text-beton-200 outline-none focus:border-emniyet-500"
         />
       </div>
