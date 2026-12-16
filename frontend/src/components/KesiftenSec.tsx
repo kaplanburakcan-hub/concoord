@@ -209,10 +209,6 @@ export default function KesiftenSecModal({
                                 <MoneyInput className={girdi} value={s.fiyat} placeholder="Yazın"
                                   onChange={(v) => yaz(k.id, "fiyat", v)} />
                               </label>
-                              {s.fiyat !== amountToInput(k.birim_fiyat) && (
-                                <button type="button" onClick={() => yaz(k.id, "fiyat", amountToInput(k.birim_fiyat))}
-                                  className="text-emniyet-500 hover:underline">Keşif fiyatını kullan</button>
-                              )}
                               <span className="tabular-nums text-beton-200">= {para(tutar(s))} {k.para_birimi || "TRY"}</span>
                               {s.fiyat.trim() === "" && <span className="text-amber-400">Fiyat boş</span>}
                               {s.fiyat.trim() !== "" && trToNumber(s.fiyat) > k.birim_fiyat && (
