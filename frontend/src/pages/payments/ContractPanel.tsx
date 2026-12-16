@@ -46,13 +46,91 @@ const KDV_ORANLARI = ["1", "10", "20"];
 
 const PAYMENT_METHOD_LABEL: Record<string, string> = { nakit: "Nakit", havale: "Havale", cek: "Çek" };
 
+const inputCls =
+  "w-full rounded-md bg-beton-950 border border-beton-800 px-2.5 py-1.5 text-sm text-beton-100 outline-none focus:border-emniyet-500";
+const labelCls = "block text-[11px] text-beton-400 mb-1";
+
+// Tutarlar Türkçe biçimde yazılır: binlik nokta, ondalık virgül (1.234.567,89).
+function tutarBicimle(ham: string): string {
+  const temiz = ham.replace(/[^\d,]/g, "");
+  const virgul = temiz.indexOf(",");
+  const tam = (virgul >= 0 ? temiz.slice(0, virgul) : temiz).replace(/^0+(?=\d)/, "");
+  const ondalik = virgul >= 0 ? temiz.slice(virgul + 1).replace(/,/g, "").slice(0, 2) : null;
+  const gruplu = tam.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return ondalik !== null ? `${gruplu},${ondalik}` : gruplu;
+}
+function tutarSayisi(bicim: string): number {
+  return Number(bicim.replace(/\./g, "").replace(",", ".")) || 0;
+}
+function tutarYaz(n: number | null | undefined): string {
+  if (!n) return "";
+  return tutarBicimle(String(Math.round(n * 100) / 100).replace(".", ","));
+}
+function tutarGoster(n: number): string {
+  return n.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+// Oranlar 0–100 arası, ondalık virgül.
+function oranBicimle(ham: string): string {
+  const temiz = ham.replace(/[^\d,]/g, "");
+  const virgul = temiz.indexOf(",");
+  const s = virgul >= 0 ? temiz.slice(0, virgul) + "," + temiz.slice(virgul + 1).replace(/,/g, "").slice(0, 2) : temiz;
+  return Number(s.replace(",", ".")) > 100 ? "100" : s;
+}
+function oranSayisi(bicim: string): number {
+  return Number(bicim.replace(",", ".")) || 0;
+}
+function oranYaz(n: number | null | undefined): string {
+  if (n == null) return "";
+  return String(Math.round(n * 100) / 100).replace(".", ",");
+}
+
+function TutarAlani({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <input
+      className={inputCls}
+      inputMode="decimal"
+      value={value}
+      onChange={(e) => onChange(tutarBicimle(e.target.value))}
+    />
+  );
+}
+
+function OranAlani({
+  value,
+  onChange,
+  disabled,
+  title,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  disabled?: boolean;
+  title?: string;
+}) {
+  return (
+    <div className="relative">
+      <input
+        className={`${inputCls} pr-7 ${disabled ? "opacity-50 cursor-not-allowed" : ""}`}
+        inputMode="decimal"
+        value={value}
+        disabled={disabled}
+        title={title}
+        onChange={(e) => onChange(oranBicimle(e.target.value))}
+      />
+      <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-sm text-beton-400">
+        %
+      </span>
+    </div>
+  );
+}
+
 const empty = {
   contract_no: "",
   type: "Sub",
   amount: "",
-  advance_amount: "",
+  advance_oran: "",
   retention_pct: "5",
-  advance_rate_pct: "20",
+  advance_rate_pct: "",
   sign_date: "",
   start_date: "",
   end_date: "",
@@ -81,6 +159,7 @@ export default function ContractPanel({
   const [f, setF] = useState({ ...empty });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const avansSifir = oranSayisi(f.advance_oran) <= 0;
 
   const load = useCallback(async () => {
     try {
@@ -105,18 +184,18 @@ export default function ContractPanel({
     setF({
       contract_no: c.contract_no,
       type: c.type,
-      amount: String(c.amount ?? ""),
-      advance_amount: String(c.advance_amount ?? ""),
-      retention_pct: String(c.retention_pct ?? ""),
-      advance_rate_pct: String(c.advance_rate_pct ?? ""),
+      amount: tutarYaz(c.amount),
+      advance_oran: c.amount > 0 ? oranYaz(((c.advance_amount ?? 0) / c.amount) * 100) : "",
+      retention_pct: oranYaz(c.retention_pct),
+      advance_rate_pct: oranYaz(c.advance_rate_pct),
       sign_date: c.sign_date?.slice(0, 10) ?? "",
       start_date: c.start_date?.slice(0, 10) ?? "",
       end_date: c.end_date?.slice(0, 10) ?? "",
       revised_end_date: c.revised_end_date?.slice(0, 10) ?? "",
       is_multi_year: c.is_multi_year,
-      withholding_pct: String(c.withholding_pct ?? "5"),
+      withholding_pct: oranYaz(c.withholding_pct ?? 5),
       is_turu: c.is_turu ?? "yapim",
-      vat_pct: String(c.vat_pct ?? 20),
+      vat_pct: oranYaz(c.vat_pct ?? 20),
       vat_withholding_ratio: c.vat_pct === 0 ? "0" : String(c.vat_withholding_ratio ?? 0),
       default_payment_method: c.default_payment_method ?? "",
     });
@@ -125,22 +204,24 @@ export default function ContractPanel({
   async function save() {
     setBusy(true);
     setErr(null);
+    const bedel = tutarSayisi(f.amount);
+    const avansOran = oranSayisi(f.advance_oran);
     const body: Record<string, unknown> = {
       subcontractor_id: subId,
       contract_no: f.contract_no.trim(),
       type: f.type,
-      amount: Number(f.amount) || 0,
-      advance_amount: Number(f.advance_amount) || 0,
-      retention_pct: Number(f.retention_pct) || 0,
-      advance_rate_pct: Number(f.advance_rate_pct) || 0,
+      amount: bedel,
+      advance_amount: Math.round(bedel * avansOran) / 100,
+      retention_pct: oranSayisi(f.retention_pct),
+      advance_rate_pct: avansOran > 0 ? oranSayisi(f.advance_rate_pct) : 0,
       sign_date: f.sign_date || null,
       start_date: f.start_date || null,
       end_date: f.end_date || null,
       revised_end_date: f.revised_end_date || null,
       is_multi_year: f.is_multi_year,
-      withholding_pct: Number(f.withholding_pct) || 0,
+      withholding_pct: oranSayisi(f.withholding_pct),
       is_turu: f.is_turu,
-      vat_pct: Number(f.vat_pct),
+      vat_pct: oranSayisi(f.vat_pct),
       vat_withholding_ratio: Number(f.vat_withholding_ratio) || 0,
       default_payment_method: f.default_payment_method || "",
     };
@@ -170,9 +251,6 @@ export default function ContractPanel({
   // Eski kayıtlarda farklı bir oran varsa (ör. 18) düzenlerken sessizce değişmesin.
   const kdvSecenekleri = kdvIstisna || KDV_ORANLARI.includes(f.vat_pct) ? KDV_ORANLARI : [...KDV_ORANLARI, f.vat_pct];
 
-  const inputCls =
-    "w-full rounded-md bg-beton-950 border border-beton-800 px-2.5 py-1.5 text-sm text-beton-100 outline-none focus:border-emniyet-500";
-  const labelCls = "block text-[11px] text-beton-400 mb-1";
 
   return (
     <div className="rounded-lg border border-beton-800 bg-beton-900 p-4">
@@ -285,40 +363,28 @@ export default function ContractPanel({
             </div>
             <div>
               <label className={labelCls}>Sözleşme bedeli</label>
-              <input
-                className={inputCls}
-                inputMode="decimal"
-                value={f.amount}
-                onChange={(e) => setF({ ...f, amount: e.target.value })}
-              />
+              <TutarAlani value={f.amount} onChange={(v) => setF({ ...f, amount: v })} />
             </div>
 
             <div>
-              <label className={labelCls}>Avans tutarı</label>
-              <input
-                className={inputCls}
-                inputMode="decimal"
-                value={f.advance_amount}
-                onChange={(e) => setF({ ...f, advance_amount: e.target.value })}
-              />
+              <label className={labelCls}>Avans oranı %</label>
+              <OranAlani value={f.advance_oran} onChange={(v) => setF({ ...f, advance_oran: v })} />
+              <p className="mt-1 text-[11px] text-beton-400">
+                Avans tutarı: {tutarGoster((tutarSayisi(f.amount) * oranSayisi(f.advance_oran)) / 100)} TL
+              </p>
             </div>
             <div>
               <label className={labelCls}>Avans mahsup oranı %</label>
-              <input
-                className={inputCls}
-                inputMode="decimal"
-                value={f.advance_rate_pct}
-                onChange={(e) => setF({ ...f, advance_rate_pct: e.target.value })}
+              <OranAlani
+                value={avansSifir ? "" : f.advance_rate_pct}
+                onChange={(v) => setF({ ...f, advance_rate_pct: v })}
+                disabled={avansSifir}
+                title={avansSifir ? "Avans oranı 0 olduğu için mahsup pasif" : undefined}
               />
             </div>
             <div>
               <label className={labelCls}>Teminat kesinti oranı %</label>
-              <input
-                className={inputCls}
-                inputMode="decimal"
-                value={f.retention_pct}
-                onChange={(e) => setF({ ...f, retention_pct: e.target.value })}
-              />
+              <OranAlani value={f.retention_pct} onChange={(v) => setF({ ...f, retention_pct: v })} />
             </div>
 
             <div>
@@ -360,12 +426,7 @@ export default function ContractPanel({
             </div>
             <div>
               <label className={labelCls}>Stopaj oranı %</label>
-              <input
-                className={inputCls}
-                inputMode="decimal"
-                value={f.withholding_pct}
-                onChange={(e) => setF({ ...f, withholding_pct: e.target.value })}
-              />
+              <OranAlani value={f.withholding_pct} onChange={(v) => setF({ ...f, withholding_pct: v })} />
             </div>
             <div>
               <label className={labelCls}>Varsayılan ödeme şekli</label>
