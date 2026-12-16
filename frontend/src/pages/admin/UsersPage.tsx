@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../../api/client";
+import { api, RequestError } from "../../api/client";
 import type { User } from "../../api/client";
 
 type UserRow = User & { row_version: number; created_at: string };
@@ -108,6 +108,7 @@ export default function UsersPage() {
                         {u.is_active ? "Pasife al" : "Aktife al"}
                       </button>
                       <PasswordCell user={u} />
+                      <DeleteCell user={u} onDeleted={load} />
                     </div>
                   </Td>
                   <Td>
@@ -300,5 +301,38 @@ function PasswordCell({ user }: { user: UserRow }) {
         <button onClick={close} className="text-xs text-beton-500 hover:text-beton-300">İptal</button>
       </div>
     </div>
+  );
+}
+
+// Kullanıcıyı kalıcı olarak siler. Kaydı olan kullanıcılar sunucuda reddedilir.
+function DeleteCell({ user, onDeleted }: { user: UserRow; onDeleted: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  async function remove() {
+    if (!window.confirm(`${user.full_name} (${user.username}) kalıcı olarak silinecek. Bu işlem geri alınamaz. Devam edilsin mi?`)) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api(`/admin/users/${user.id}`, { method: "DELETE" });
+      onDeleted();
+    } catch (e) {
+      setMsg(e instanceof RequestError ? e.message : "Silinemedi.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <span className="inline-flex flex-col">
+      <button
+        onClick={remove}
+        disabled={busy}
+        className="text-xs text-red-400 hover:text-red-300 disabled:opacity-50"
+      >
+        {busy ? "Siliniyor…" : "Sil"}
+      </button>
+      {msg && <span className="text-[11px] text-red-400 max-w-[18rem]">{msg}</span>}
+    </span>
   );
 }

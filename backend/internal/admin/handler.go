@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ipks/ipks/backend/internal/audit"
@@ -286,23 +287,33 @@ func (h *Handler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
-	ct, err := tx.Exec(r.Context(),
-		`UPDATE users SET deleted_at=now(), is_active=false WHERE id=$1 AND deleted_at IS NULL`, id)
-	if err != nil {
+	// Kullanıcı gerçekten silinir. Oluşturduğu/işlediği kayıtlar varsa veritabanı
+	// (ON DELETE RESTRICT) silmeyi reddeder; bu durumda kullanıcı silinmez.
+	var exists bool
+	if err := tx.QueryRow(r.Context(),
+		`SELECT EXISTS(SELECT 1 FROM users WHERE id=$1)`, id).Scan(&exists); err != nil {
 		httpx.Internal(w, r)
 		return
 	}
-	if ct.RowsAffected() == 0 {
+	if !exists {
 		httpx.Error(w, r, http.StatusNotFound, httpx.CodeNotFound, "Kullanıcı bulunamadı.", nil)
 		return
 	}
-	// Aktif oturumları da kapat.
-	_, _ = tx.Exec(r.Context(), `UPDATE refresh_tokens SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL`, id)
 	m := audit.MetaFrom(r.Context())
 	if err := h.rec.RecordTx(r.Context(), tx, audit.Entry{
 		ActorID: m.ActorID, Entity: "users", EntityID: id.String(), Action: audit.ActionDelete,
 		IP: m.IP, ReqID: m.ReqID,
 	}); err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	if _, err := tx.Exec(r.Context(), `DELETE FROM users WHERE id=$1`, id); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			httpx.Error(w, r, http.StatusConflict, httpx.CodeConflict,
+				"Bu kullanıcının kayıtları var (oluşturduğu veya işlediği belgeler, proje üyelikleri). Silinemez.", nil)
+			return
+		}
 		httpx.Internal(w, r)
 		return
 	}
