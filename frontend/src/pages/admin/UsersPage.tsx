@@ -107,6 +107,7 @@ export default function UsersPage() {
                       >
                         {u.is_active ? "Pasife al" : "Aktife al"}
                       </button>
+                      <ProjectMembershipCell user={u} />
                       <PasswordCell user={u} />
                       <DeleteCell user={u} onDeleted={load} />
                     </div>
@@ -221,6 +222,150 @@ function Th({ children }: { children: ReactNode }) {
 }
 function Td({ children, className = "" }: { children: ReactNode; className?: string }) {
   return <td className={"px-4 py-2 " + className}>{children}</td>;
+}
+
+type ProjeOzet = { id: string; code: string; name: string };
+type RolOzet = { id: string; code: string; name: string };
+type UyelikSatiri = { project: ProjeOzet; role_code: string; role_name: string };
+
+// Kullanıcının proje üyeliklerini (proje + rol) gösterir, ekler ve çıkarır.
+// Yetki (izin matrisi) bu üyeliğe bağlı çalışır: üye olmayan kullanıcı projeyi açamaz.
+function ProjectMembershipCell({ user }: { user: UserRow }) {
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [projects, setProjects] = useState<ProjeOzet[]>([]);
+  const [roles, setRoles] = useState<RolOzet[]>([]);
+  const [rows, setRows] = useState<UyelikSatiri[]>([]);
+  const [addPid, setAddPid] = useState("");
+  const [addRole, setAddRole] = useState("");
+
+  async function load() {
+    setLoading(true);
+    setMsg(null);
+    try {
+      const [pr, rr] = await Promise.all([
+        api<{ projects: ProjeOzet[] }>("/projects"),
+        api<{ roles: RolOzet[] }>("/admin/roles"),
+      ]);
+      setProjects(pr.projects);
+      setRoles(rr.roles);
+      setAddRole((cur) => cur || rr.roles[0]?.code || "");
+      const lists = await Promise.all(
+        pr.projects.map((p) =>
+          api<{ members: { user_id: string; role_code: string; role_name: string }[] }>(
+            `/admin/projects/${p.id}/members`
+          )
+            .then((r) =>
+              r.members
+                .filter((m) => m.user_id === user.id)
+                .map((m) => ({ project: p, role_code: m.role_code, role_name: m.role_name }))
+            )
+            .catch(() => [] as UyelikSatiri[])
+        )
+      );
+      setRows(lists.flat());
+    } catch {
+      setMsg("Projeler yüklenemedi.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function toggle() {
+    const next = !open;
+    setOpen(next);
+    if (next) load();
+  }
+
+  async function add() {
+    if (!addPid || !addRole) return setMsg("Proje ve rol seçin.");
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api(`/admin/projects/${addPid}/members`, {
+        method: "POST",
+        body: { user_id: user.id, role_code: addRole },
+      });
+      setAddPid("");
+      await load();
+    } catch (e) {
+      setMsg(e instanceof RequestError ? e.message : "Eklenemedi.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(pid: string) {
+    if (!window.confirm(`${user.full_name} bu projeden çıkarılsın mı?`)) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api(`/admin/projects/${pid}/members/${user.id}`, { method: "DELETE" });
+      await load();
+    } catch (e) {
+      setMsg(e instanceof RequestError ? e.message : "Çıkarılamadı.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const eklenebilir = projects.filter((p) => !rows.some((r) => r.project.id === p.id));
+  const selCls = "rounded bg-beton-950 border border-beton-800 px-2 py-1 text-xs text-beton-200 outline-none focus:border-emniyet-500";
+
+  return (
+    <span className="inline-flex flex-col whitespace-normal">
+      <button onClick={toggle} className="text-xs text-emniyet-400 hover:text-emniyet-300 text-left">
+        {open ? "Projeleri gizle" : "Projeler"}
+      </button>
+      {open && (
+        <div className="mt-1 flex flex-col gap-1.5 rounded-md border border-beton-800 bg-beton-900 p-2 min-w-[16rem]">
+          {loading && <span className="text-[11px] text-beton-500">Yükleniyor…</span>}
+          {!loading && rows.length === 0 && (
+            <span className="text-[11px] text-beton-500">Hiçbir projeye üye değil.</span>
+          )}
+          {rows.map((r) => (
+            <div key={r.project.id} className="flex items-center justify-between gap-2 text-xs text-beton-200">
+              <span>
+                {r.project.name} <span className="text-beton-500">· {r.role_name}</span>
+              </span>
+              <button
+                onClick={() => remove(r.project.id)}
+                disabled={busy}
+                className="text-red-400 hover:text-red-300 disabled:opacity-50"
+              >
+                Çıkar
+              </button>
+            </div>
+          ))}
+          {eklenebilir.length > 0 && roles.length > 0 && (
+            <div className="flex flex-col gap-1 border-t border-beton-800 pt-1.5">
+              <select value={addPid} onChange={(e) => setAddPid(e.target.value)} className={selCls}>
+                <option value="">Proje seçin…</option>
+                {eklenebilir.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+              <select value={addRole} onChange={(e) => setAddRole(e.target.value)} className={selCls}>
+                {roles.map((r) => (
+                  <option key={r.id} value={r.code}>{r.name}</option>
+                ))}
+              </select>
+              <button
+                onClick={add}
+                disabled={busy || !addPid}
+                className="rounded bg-emniyet-500 hover:bg-emniyet-600 text-white-solid text-xs font-semibold px-2 py-1 disabled:opacity-50"
+              >
+                {busy ? "Ekleniyor…" : "Projeye ekle"}
+              </button>
+            </div>
+          )}
+          {msg && <span className="text-[11px] text-red-400">{msg}</span>}
+        </div>
+      )}
+    </span>
+  );
 }
 
 // Yönetici, kullanıcının parolasını doğrudan belirler (en az 8 karakter).
