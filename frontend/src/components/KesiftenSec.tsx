@@ -45,7 +45,8 @@ export async function kesiftenAta(projectId: string, subId: string, contractId: 
           id: s.kalem.id,
           // Yalnızca değiştirilen değer gönderilir; diğerleri keşiften alınır.
           ...(s.miktar !== amountToInput(s.kalem.miktar) && { miktar: trToNumber(s.miktar) }),
-          ...(s.fiyat !== amountToInput(s.kalem.birim_fiyat) && { birim_fiyat: trToNumber(s.fiyat) }),
+          // Taşeron fiyatı her zaman gönderilir; boşsa 0 (keşif fiyatı sızmaz).
+          birim_fiyat: s.fiyat.trim() === "" ? 0 : trToNumber(s.fiyat),
         })),
       },
     }
@@ -87,7 +88,14 @@ export default function KesiftenSecModal({
       .filter((g) => g.kalemler.length);
   }, [kalemler, q]);
 
-  const yeni = (k: KesifKalemi): Secim => ({ kalem: k, miktar: amountToInput(k.miktar), fiyat: amountToInput(k.birim_fiyat) });
+  // Taşeron birim fiyatı keşifte (işveren fiyatı) OTOMATİK DOLMAZ: fiyat yetkisi
+  // olan kullanıcı kendi taşeron fiyatını yazar. Fiyat yetkisi yoksa keşif
+  // fiyatı korunur (kayıt sırasında değer değişmesin diye).
+  const yeni = (k: KesifKalemi): Secim => ({
+    kalem: k,
+    miktar: amountToInput(k.miktar),
+    fiyat: canFin ? "" : amountToInput(k.birim_fiyat),
+  });
 
   function degistir(liste: KesifKalemi[], sec: boolean) {
     setSecim((prev) => {
@@ -107,6 +115,9 @@ export default function KesiftenSecModal({
   const secilen = Array.from(secim.values());
 
   async function onayla() {
+    const fiyatsiz = canFin ? secilen.filter((s) => s.fiyat.trim() === "").length : 0;
+    if (fiyatsiz > 0 && !window.confirm(
+      `${fiyatsiz} kalemin taşeron birim fiyatı boş. Bu kalemler 0 fiyatla cetvele eklenecek; fiyatı sonradan cetvelden girebilirsiniz. Devam edilsin mi?`)) return;
     setBusy(true);
     setErr(null);
     try {
@@ -182,7 +193,7 @@ export default function KesiftenSecModal({
                           </span>
                           <span className="block text-xs text-beton-500">
                             {[k.aciklama, `${k.miktar.toLocaleString("tr-TR")} ${k.birim}`,
-                              canFin ? `${para(k.birim_fiyat)} ${k.para_birimi || "TRY"}` : "",
+                              canFin ? `İşveren (keşif) fiyatı: ${para(k.birim_fiyat)} ${k.para_birimi || "TRY"}` : "",
                               atanmis ? `Atandı: ${k.subcontractor_adi ?? "taşeron"}` : ""].filter(Boolean).join(" · ")}
                           </span>
                         </span>
@@ -194,10 +205,19 @@ export default function KesiftenSecModal({
                           </label>
                           {canFin && (
                             <>
-                              <label className="flex items-center gap-1">Birim fiyat
-                                <MoneyInput className={girdi} value={s.fiyat} onChange={(v) => yaz(k.id, "fiyat", v)} />
+                              <label className="flex items-center gap-1">Taşeron birim fiyatı
+                                <MoneyInput className={girdi} value={s.fiyat} placeholder="Yazın"
+                                  onChange={(v) => yaz(k.id, "fiyat", v)} />
                               </label>
+                              {s.fiyat !== amountToInput(k.birim_fiyat) && (
+                                <button type="button" onClick={() => yaz(k.id, "fiyat", amountToInput(k.birim_fiyat))}
+                                  className="text-emniyet-500 hover:underline">Keşif fiyatını kullan</button>
+                              )}
                               <span className="tabular-nums text-beton-200">= {para(tutar(s))} {k.para_birimi || "TRY"}</span>
+                              {s.fiyat.trim() === "" && <span className="text-amber-400">Fiyat boş</span>}
+                              {s.fiyat.trim() !== "" && trToNumber(s.fiyat) > k.birim_fiyat && (
+                                <span className="text-amber-400">Keşif fiyatının üzerinde</span>
+                              )}
                             </>
                           )}
                         </div>
