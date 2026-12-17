@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -17,6 +18,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/ipks/ipks/backend/internal/auth"
+	"github.com/ipks/ipks/backend/internal/httpx"
 )
 
 // provinceCentroids — Türkiye'nin 81 ilinin yaklaşık merkez koordinatı.
@@ -60,20 +65,74 @@ const locationMapCategory = "KonumHaritasi"
 // documents motoruna (kategori "KonumHaritasi") kaydeder. Yalnızca BİR kez
 // çalışır — bir sonraki çağrıda mevcut kayıt bulunup atlanır. Arka planda
 // çalıştığı için hatalar yalnızca loglanır, kullanıcıya yansımaz.
+// captureLocationMapOnce — proje oluşturulduğunda/konumu değiştiğinde arka
+// planda çağrılır. Mevcut harita varsa atlar; hatalar yalnızca loglanır.
 func (h *Handler) captureLocationMapOnce(projectID uuid.UUID, il *string, lat, lon *float64, uid uuid.UUID) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
+	if err := h.buildLocationMap(ctx, projectID, il, lat, lon, uid, false); err != nil {
+		h.log.Error("konum haritası", "err", err, "project_id", projectID)
+	}
+}
 
-	var exists bool
-	if err := h.pool.QueryRow(ctx, `
-		SELECT EXISTS(SELECT 1 FROM documents
-			WHERE entity_type='project' AND entity_id=$1 AND doc_category=$2 AND deleted_at IS NULL)`,
-		projectID, locationMapCategory).Scan(&exists); err != nil {
-		h.log.Error("konum haritası kontrolü", "err", err, "project_id", projectID)
+// RefreshLocationMap — POST /projects/{projectID}/location-map. Mevcut haritayı
+// kaldırıp yeniden üretir; işlem senkrondur ve hata kullanıcıya gösterilir.
+func (h *Handler) RefreshLocationMap(w http.ResponseWriter, r *http.Request) {
+	pid, ok := parseID(w, r, "projectID")
+	if !ok {
 		return
 	}
-	if exists {
+	uid, _ := auth.UserIDFrom(r.Context())
+	var ulke, il *string
+	var enlem, boylam *float64
+	err := h.pool.QueryRow(r.Context(),
+		`SELECT ulke, il, enlem, boylam FROM projects WHERE id=$1 AND deleted_at IS NULL`, pid).
+		Scan(&ulke, &il, &enlem, &boylam)
+	if errors.Is(err, pgx.ErrNoRows) {
+		httpx.Error(w, r, http.StatusNotFound, httpx.CodeNotFound, "Proje bulunamadı.", nil)
 		return
+	}
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	if !hasMapLocation(ulke, il, enlem, boylam) {
+		httpx.Error(w, r, http.StatusBadRequest, httpx.CodeValidation,
+			"Harita için künyede il ya da koordinat girilmeli.", nil)
+		return
+	}
+	if _, err := h.pool.Exec(r.Context(), `
+		UPDATE documents SET deleted_at=now()
+		WHERE entity_type='project' AND entity_id=$1 AND doc_category=$2 AND deleted_at IS NULL`,
+		pid, locationMapCategory); err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	if err := h.buildLocationMap(ctx, pid, mapProvince(ulke, il), enlem, boylam, uid, true); err != nil {
+		h.log.Error("konum haritası yenileme", "err", err, "project_id", pid)
+		httpx.Error(w, r, http.StatusBadGateway, httpx.CodeInternal,
+			"Harita oluşturulamadı: "+err.Error(), nil)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// buildLocationMap — haritayı üretip documents motoruna kaydeder. force=false
+// iken mevcut harita varsa hiçbir şey yapmaz.
+func (h *Handler) buildLocationMap(ctx context.Context, projectID uuid.UUID, il *string, lat, lon *float64, uid uuid.UUID, force bool) error {
+	if !force {
+		var exists bool
+		if err := h.pool.QueryRow(ctx, `
+			SELECT EXISTS(SELECT 1 FROM documents
+				WHERE entity_type='project' AND entity_id=$1 AND doc_category=$2 AND deleted_at IS NULL)`,
+			projectID, locationMapCategory).Scan(&exists); err != nil {
+			return fmt.Errorf("mevcut harita kontrolü: %w", err)
+		}
+		if exists {
+			return nil
+		}
 	}
 
 	var effLat, effLon float64
@@ -83,17 +142,16 @@ func (h *Handler) captureLocationMapOnce(projectID uuid.UUID, il *string, lat, l
 	} else if il != nil {
 		c, ok := provinceCentroids[strings.TrimSpace(*il)]
 		if !ok {
-			return // bilinmeyen il adı — harita üretmeden çık
+			return fmt.Errorf("bilinmeyen il adı: %q", *il)
 		}
 		effLat, effLon = c[0], c[1]
 	} else {
-		return
+		return fmt.Errorf("konum bilgisi yok")
 	}
 
 	data, err := fetchLocationMapPNG(ctx, effLat, effLon, zoom)
 	if err != nil {
-		h.log.Error("konum haritası oluşturulamadı", "err", err)
-		return
+		return fmt.Errorf("harita görüntüsü alınamadı: %w", err)
 	}
 
 	sum := sha256.Sum256(data)
@@ -103,14 +161,12 @@ func (h *Handler) captureLocationMapOnce(projectID uuid.UUID, il *string, lat, l
 	key := fmt.Sprintf("project/%s/location-map-%s.png", projectID.String(), uuid.NewString())
 
 	if err := h.store.PutObject(ctx, key, "image/png", strings.NewReader(string(data)), int64(len(data)), shaHex); err != nil {
-		h.log.Error("konum haritası depoya yazılamadı", "err", err, "key", key)
-		return
+		return fmt.Errorf("depoya yazılamadı: %w", err)
 	}
 
 	tx, err := h.pool.Begin(ctx)
 	if err != nil {
-		h.log.Error("konum haritası kaydı başlatılamadı", "err", err)
-		return
+		return fmt.Errorf("kayıt başlatılamadı: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
@@ -125,27 +181,25 @@ func (h *Handler) captureLocationMapOnce(projectID uuid.UUID, il *string, lat, l
 		VALUES ($1, NULL, 'project', $1, 'Konum Haritası', $2, $3)
 		RETURNING id`,
 		projectID, locationMapCategory, uidPtr).Scan(&docID); err != nil {
-		h.log.Error("konum haritası doküman kaydı oluşturulamadı", "err", err)
-		return
+		return fmt.Errorf("doküman kaydı: %w", err)
 	}
 	var fileID uuid.UUID
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO files (storage_key, original_name, mime, size_bytes, sha256, uploaded_by)
 		VALUES ($1,'konum-haritasi.png','image/png',$2,$3,$4) RETURNING id`,
 		key, int64(len(data)), shaHex, uidPtr).Scan(&fileID); err != nil {
-		h.log.Error("konum haritası dosya kaydı oluşturulamadı", "err", err)
-		return
+		return fmt.Errorf("dosya kaydı: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO document_versions (document_id, version_no, file_id, uploaded_by, sha256)
 		VALUES ($1, 1, $2, $3, $4)`,
 		docID, fileID, uidPtr, shaHex); err != nil {
-		h.log.Error("konum haritası versiyon kaydı oluşturulamadı", "err", err)
-		return
+		return fmt.Errorf("versiyon kaydı: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		h.log.Error("konum haritası kaydı tamamlanamadı", "err", err)
+		return fmt.Errorf("kayıt tamamlanamadı: %w", err)
 	}
+	return nil
 }
 
 const tileSize = 256

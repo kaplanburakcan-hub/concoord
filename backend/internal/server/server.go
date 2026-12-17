@@ -293,6 +293,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			pr.With(mw.RequirePermission("projects.edit")).Patch("/projects/{projectID}", projectH.UpdateProject)
 			pr.With(mw.RequirePermission("contracts.edit_main")).Put("/projects/{projectID}/tax-info", projectH.PutTaxInfo)
 			pr.With(mw.RequirePermission("projects.delete")).Delete("/projects/{projectID}", projectH.DeleteProject)
+			pr.With(mw.RequirePermission("projects.edit")).Post("/projects/{projectID}/location-map", projectH.RefreshLocationMap)
 
 			// Milestone'lar (görüntüleme: projects.view; değişiklik: projects.edit)
 			pr.With(mw.RequirePermission("projects.view")).Get("/projects/{projectID}/milestones", projectH.ListMilestones)

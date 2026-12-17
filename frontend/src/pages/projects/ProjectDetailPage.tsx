@@ -364,9 +364,10 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
             label="Konum Haritası"
             category="KonumHaritasi"
             canUpload={false}
+            yenilemePath={canEdit ? `/projects/${project.id}/location-map` : undefined}
             linkHint={
               (project.enlem != null && project.boylam != null) || (project.il && turkiyeMi(project.ulke))
-                ? "Harita hazırlanıyor…"
+                ? "Harita henüz oluşturulmadı. \"Oluştur\" ile üretebilirsiniz."
                 : project.il
                 ? <>Yurt dışı projelerde harita için {canEdit ? "künyeye koordinat girin" : "koordinat gerekir"}.</>
                 : <>Henüz konum girilmedi — {canEdit ? "künyeyi düzenleyip İl seçin." : "İl seçilince otomatik oluşur."}</>
@@ -642,13 +643,30 @@ function fmtDateTR(iso: string): string {
 // Panel'deki (Dashboard.tsx CoverImageCard) YÜKLEME akışı tekrarlanmaz, aynı
 // fotoğraf salt-okunur önizlenir (tek yükleme yeri kafa karıştırmasın diye) —
 // Konum/Vaziyet Planı Görseli künyeye özel, burada yüklenir/değiştirilir.
-function KunyeGorselKutusu({ projectId, label, category, canUpload, linkHint }: {
+function KunyeGorselKutusu({ projectId, label, category, canUpload, linkHint, yenilemePath }: {
   projectId: string; label: string; category: string; canUpload: boolean; linkHint?: ReactNode;
+  yenilemePath?: string; // verilirse "Oluştur/Yenile" düğmesi görünür (ör. konum haritası)
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [yenileniyor, setYenileniyor] = useState(false);
+  const [yenileHata, setYenileHata] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  async function yenile() {
+    if (!yenilemePath) return;
+    setYenileniyor(true);
+    setYenileHata(null);
+    try {
+      await api(yenilemePath, { method: "POST", projectId });
+      await load();
+    } catch (e) {
+      setYenileHata(e instanceof RequestError ? e.message : "Harita oluşturulamadı.");
+    } finally {
+      setYenileniyor(false);
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -694,6 +712,12 @@ function KunyeGorselKutusu({ projectId, label, category, canUpload, linkHint }: 
     <div className="rounded-lg border border-beton-800 bg-beton-950 overflow-hidden">
       <div className="flex items-center justify-between px-3 py-2 border-b border-beton-800">
         <span className="text-xs font-medium text-beton-400">{label}</span>
+        {yenilemePath && (
+          <button type="button" onClick={yenile} disabled={yenileniyor}
+            className="text-xs text-emniyet-500 hover:underline disabled:opacity-50">
+            {yenileniyor ? "Hazırlanıyor…" : url ? "Yenile" : "Oluştur"}
+          </button>
+        )}
         {canUpload && (
           <>
             <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => upload(e.target.files)} />
@@ -713,6 +737,7 @@ function KunyeGorselKutusu({ projectId, label, category, canUpload, linkHint }: 
           <span className="text-xs text-beton-500 px-3 text-center">{linkHint ?? "Henüz görsel eklenmedi."}</span>
         )}
       </div>
+      {yenileHata && <p className="px-3 py-2 text-xs text-red-400 border-t border-beton-800">{yenileHata}</p>}
     </div>
   );
 }
