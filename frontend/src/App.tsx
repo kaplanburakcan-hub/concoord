@@ -11,6 +11,7 @@ import PermissionMatrixPage from "./pages/admin/PermissionMatrixPage";
 import AuditLogPage from "./pages/admin/AuditLogPage";
 import ProjectsPage from "./pages/projects/ProjectsPage";
 import ProjectDetailPage from "./pages/projects/ProjectDetailPage";
+import ProjeBilgileriYonlendir from "./pages/projects/ProjeBilgileriYonlendir";
 import DocumentsPage from "./pages/documents/DocumentsPage";
 import SubcontractorsPage from "./pages/payments/SubcontractorsPage";
 import TaseronDashboardPage from "./pages/payments/TaseronDashboardPage";
@@ -416,6 +417,7 @@ export default function App() {
                       <Route path="/proje/sure-uzatimi" element={<RequirePerm perm="claims.view"><SureUzatimPage /></RequirePerm>} />
                       <Route path="/proje/maliyet-kodlari" element={<RequirePerm perm="budget.view"><MaliyetKodlariPage /></RequirePerm>} />
                       <Route path="/proje/riskler" element={<RequirePerm perm="risks.view"><RisklerPage /></RequirePerm>} />
+                      <Route path="/proje/bilgi" element={<RequirePerm perm="projects.view"><ProjeBilgileriYonlendir /></RequirePerm>} />
                       <Route path="/proje/ana-sozlesme" element={<RequirePerm perm="projects.view"><AnaSozlesmePage /></RequirePerm>} />
                       <Route path="/proje/sigorta-policeler" element={<RequirePerm perm="projects.view"><SigortaPolicelerPage /></RequirePerm>} />
                       <Route path="/proje/tasarim-projeler" element={<RequirePerm perm="projects.view"><TasarimVeProjelerPage /></RequirePerm>} />

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, Link, useNavigate } from "react-router-dom";
 import { api, apiFetchBlob, apiUpload, RequestError, describeLoadError } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
 import { useProjects, type Project } from "../ProjectContext";
@@ -41,6 +41,27 @@ type Milestone = {
   row_version: number;
 };
 
+// Sigorta ve Poliçeler ekranındaki kayıtların salt okunur özeti (veri oradan gelir).
+type Police = {
+  id: string;
+  police_turu: string;
+  sigorta_sirketi: string;
+  police_no: string;
+  baslangic_tarihi?: string;
+  bitis_tarihi?: string;
+  teminat_bedeli?: number;
+  teminat_para_birimi: string;
+  durum: string;
+};
+const POLICE_TURU: Record<string, string> = {
+  car_ear: "İnşaat All Risk (CAR/EAR)",
+  isveren_mali_sorumluluk: "İşveren Mali Sorumluluk",
+  ucuncu_sahis_mali_sorumluluk: "Üçüncü Şahıs Mali Sorumluluk",
+  nakliyat: "Nakliyat",
+  diger: "Diğer",
+};
+const POLICE_DURUM: Record<string, string> = { aktif: "Aktif", suresi_doldu: "Süresi doldu", iptal: "İptal" };
+
 const MS_STATUS: Record<string, string> = {
   Planned: "Planlandı",
   InProgress: "Devam",
@@ -54,8 +75,12 @@ export default function ProjectDetailPage() {
   const { reload: reloadProjects, select } = useProjects();
   const [project, setProject] = useState<Project | null>(null);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
+  const [policies, setPolicies] = useState<Police[]>([]);
   const [err, setErr] = useState<string | null>(null);
+  const [delErr, setDelErr] = useState<string | null>(null);
+  const navigate = useNavigate();
   const canEdit = can("projects.edit");
+  const canDelete = can("projects.delete");
 
   const load = useCallback(async () => {
     setErr(null);
@@ -66,8 +91,29 @@ export default function ProjectDetailPage() {
       setMilestones(m.milestones);
     } catch (e) {
       setErr(describeLoadError(e, "Proje"));
+      return;
+    }
+    try {
+      const s = await api<{ policies: Police[] }>(`/projects/${id}/insurance-policies`, { projectId: id });
+      setPolicies(s.policies ?? []);
+    } catch {
+      setPolicies([]);
     }
   }, [id]);
+
+  // Proje arşivlenir (kayıt silinmez); listeden kalkar.
+  async function projeyiSil() {
+    if (!project) return;
+    if (!window.confirm(`"${project.name}" projesi listeden kaldırılacak (arşivlenir). Devam edilsin mi?`)) return;
+    setDelErr(null);
+    try {
+      await api(`/projects/${id}`, { method: "DELETE", projectId: id });
+      await reloadProjects();
+      navigate("/projects");
+    } catch (e) {
+      setDelErr(e instanceof RequestError ? e.message : "Proje silinemedi.");
+    }
+  }
 
   useEffect(() => {
     select(id);
@@ -80,9 +126,13 @@ export default function ProjectDetailPage() {
 
   return (
     <div>
-      <div className="flex items-center gap-3">
+      <div className="flex items-center justify-between gap-3">
         <Link to="/projects" className="text-beton-400 hover:text-beton-200 text-sm">← Projeler</Link>
+        {canDelete && (
+          <button onClick={projeyiSil} className="text-sm text-red-400 hover:text-red-300">Projeyi sil</button>
+        )}
       </div>
+      {delErr && <p className="mt-1 text-sm text-red-400">{delErr}</p>}
       <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100 mt-1">
         <span className="font-mono text-emniyet-500 text-lg mr-2">{project.code}</span>
         {project.name}
@@ -99,6 +149,48 @@ export default function ProjectDetailPage() {
         canEdit={canEdit}
         onChange={load}
       />
+
+      <div className="mt-8 flex items-center justify-between gap-3">
+        <h2 className="font-display text-lg font-bold text-beton-100">Sigorta ve Poliçeler</h2>
+        <Link to="/proje/sigorta-policeler" className="text-sm text-emniyet-500 hover:underline">Düzenle →</Link>
+      </div>
+      <p className="text-xs text-beton-500 mt-1">
+        Bu liste Sigorta ve Poliçeler ekranındaki kayıtlardan okunur; buradan değiştirilemez.
+      </p>
+      <div className="mt-3 rounded-xl border border-beton-800 bg-beton-900 overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-beton-400 text-left border-b border-beton-800">
+              <th className="px-4 py-2 font-medium">Poliçe türü</th>
+              <th className="px-4 py-2 font-medium">Sigorta şirketi</th>
+              <th className="px-4 py-2 font-medium">Poliçe no</th>
+              <th className="px-4 py-2 font-medium">Başlangıç – Bitiş</th>
+              <th className="px-4 py-2 font-medium text-right">Teminat</th>
+              <th className="px-4 py-2 font-medium">Durum</th>
+            </tr>
+          </thead>
+          <tbody>
+            {policies.length === 0 ? (
+              <tr><td colSpan={6} className="px-4 py-6 text-center text-beton-400">Poliçe yok.</td></tr>
+            ) : (
+              policies.map((p) => (
+                <tr key={p.id} className="border-b border-beton-800/50 text-beton-200">
+                  <td className="px-4 py-2">{POLICE_TURU[p.police_turu] ?? p.police_turu}</td>
+                  <td className="px-4 py-2">{p.sigorta_sirketi}</td>
+                  <td className="px-4 py-2 font-mono text-xs">{p.police_no}</td>
+                  <td className="px-4 py-2 text-xs">
+                    {p.baslangic_tarihi ? fmtDateTR(p.baslangic_tarihi) : "—"} – {p.bitis_tarihi ? fmtDateTR(p.bitis_tarihi) : "—"}
+                  </td>
+                  <td className="px-4 py-2 text-right tabular-nums">
+                    {p.teminat_bedeli != null ? `${p.teminat_bedeli.toLocaleString("tr-TR")} ${p.teminat_para_birimi}` : "—"}
+                  </td>
+                  <td className="px-4 py-2">{POLICE_DURUM[p.durum] ?? p.durum}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

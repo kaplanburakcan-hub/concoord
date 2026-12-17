@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, apiDownload, apiUpload, RequestError } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
 import { useProjects } from "../ProjectContext";
+import OranInput from "../../components/OranInput";
+import { vergiGovdesi } from "../../components/TaxFields";
 
 // ── Stil sabitleri ────────────────────────────────────────────────────────────
 const inpBase =
@@ -47,6 +49,12 @@ type ContractForm = {
   stopaj_pct: string;
   damga_pct: string;
   teminat_pct: string;
+  // Muafiyetler proje künyesiyle (tax-info) aynı kayıttır; burada KDV istisnası
+  // değiştirilir, diğer muafiyetler olduğu gibi korunup geri yazılır.
+  kdv_muaf: boolean;
+  stopaj_muaf: boolean;
+  damga_muaf: boolean;
+  muafiyet_aciklama: string;
 };
 
 const IS_TURLERI: { v: string; l: string }[] = [
@@ -163,6 +171,10 @@ export default function AnaSozlesmePage() {
     stopaj_pct: "0",
     damga_pct: "0",
     teminat_pct: "0",
+    kdv_muaf: false,
+    stopaj_muaf: false,
+    damga_muaf: false,
+    muafiyet_aciklama: "",
   });
 
   const [form, setForm] = useState<ContractForm>(empty());
@@ -205,6 +217,10 @@ export default function AnaSozlesmePage() {
         stopaj_pct: String(c.stopaj_pct ?? 0),
         damga_pct: String(c.damga_pct ?? 0),
         teminat_pct: String(c.teminat_pct ?? 0),
+        kdv_muaf: !!c.kdv_muaf,
+        stopaj_muaf: !!c.stopaj_muaf,
+        damga_muaf: !!c.damga_muaf,
+        muafiyet_aciklama: String(c.muafiyet_aciklama ?? ""),
       });
     } catch (e) {
       if (e instanceof RequestError && e.status === 404) {
@@ -275,6 +291,7 @@ export default function AnaSozlesmePage() {
     if (form.max_eksilis_orani && (isNaN(+form.max_eksilis_orani) || +form.max_eksilis_orani < 0))
       errs.max_eksilis_orani = "Geçerli oran girin";
     for (const o of ORAN_ALANLARI) {
+      if (o.k === "kdv_pct" && form.kdv_muaf) continue; // istisnada KDV oranı kullanılmaz
       const v = Number(String(form[o.k]).replace(",", "."));
       if (form[o.k].trim() === "" || isNaN(v) || v < 0 || v > 100) errs[o.k] = "0–100 arasında oran girin";
     }
@@ -314,7 +331,7 @@ export default function AnaSozlesmePage() {
       max_eksilis_orani: form.max_eksilis_orani ? parseFloat(form.max_eksilis_orani) : null,
       sgk_is_yeri_no: form.sgk_is_yeri_no,
       is_turu: form.is_turu,
-      kdv_pct: Number(form.kdv_pct.replace(",", ".")),
+      kdv_pct: form.kdv_muaf ? 0 : Number(form.kdv_pct.replace(",", ".")),
       kdv_tevkifat_pct: Number(form.kdv_tevkifat_pct.replace(",", ".")),
       stopaj_pct: Number(form.stopaj_pct.replace(",", ".")),
       damga_pct: Number(form.damga_pct.replace(",", ".")),
@@ -323,6 +340,15 @@ export default function AnaSozlesmePage() {
 
     try {
       await api(`/projects/${pid}/main-contract`, { method: "PUT", body, projectId: pid });
+      // Künyedeki vergi/muafiyet kaydıyla aynı uç: KDV istisnası iki yerde de aynı olur.
+      await api(`/projects/${pid}/tax-info`, {
+        method: "PUT", projectId: pid,
+        body: vergiGovdesi({
+          kdv_pct: form.kdv_pct, stopaj_pct: form.stopaj_pct, damga_pct: form.damga_pct,
+          kdv_muaf: form.kdv_muaf, stopaj_muaf: form.stopaj_muaf, damga_muaf: form.damga_muaf,
+          muafiyet_aciklama: form.muafiyet_aciklama,
+        }),
+      });
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
       await load(true); // meta (is_locked/updated_by) + mode="view" tazelenir
@@ -741,15 +767,29 @@ export default function AnaSozlesmePage() {
               {IS_TURLERI.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}
             </select>
           </Field>
+          <div className="flex flex-col gap-2">
+            <label className="flex items-center gap-2 text-sm text-beton-200">
+              <input type="checkbox" className="accent-emniyet-500" checked={form.kdv_muaf} disabled={!canEdit}
+                onChange={e => set("kdv_muaf", e.target.checked)} />
+              KDV istisnası var
+              <span className="text-[11px] text-beton-500">(proje künyesiyle aynı kayıt)</span>
+            </label>
+            {(form.kdv_muaf || form.stopaj_muaf || form.damga_muaf) && (
+              <Field label="Muafiyet dayanağı / açıklaması">
+                <input type="text" value={form.muafiyet_aciklama} maxLength={500} disabled={!canEdit}
+                  onChange={e => set("muafiyet_aciklama", e.target.value)} className={`${inp} max-w-xl`}
+                  placeholder="Örn: kanun maddesi, teşvik belgesi no" />
+              </Field>
+            )}
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
             {ORAN_ALANLARI.map((o) => (
               <Field key={o.k} label={o.l} error={fieldErr[o.k]}>
-                <div className="flex items-center gap-2" title={o.ipucu}>
-                  <span className="text-sm text-beton-400">%</span>
-                  <input type="text" inputMode="decimal" value={form[o.k]} disabled={!canEdit}
-                    onChange={e => set(o.k, e.target.value)} className={`${inpBase} w-28 text-right`} />
-                </div>
-                <p className="text-[11px] text-beton-600 mt-1 max-w-xs">{o.ipucu}</p>
+                <OranInput value={form[o.k]} disabled={!canEdit || (o.k === "kdv_pct" && form.kdv_muaf)}
+                  title={o.ipucu} onChange={v => set(o.k, v)} className={`${inpBase} w-28 text-right`} />
+                <p className="text-[11px] text-beton-600 mt-1 max-w-xs">
+                  {o.k === "kdv_pct" && form.kdv_muaf ? "KDV istisnası var; oran uygulanmaz" : o.ipucu}
+                </p>
               </Field>
             ))}
           </div>
