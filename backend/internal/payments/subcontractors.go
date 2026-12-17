@@ -748,6 +748,9 @@ type workItemDTO struct {
 	ContractQty     float64    `json:"contract_qty"`
 	UnitPrice       *float64   `json:"unit_price,omitempty"`
 	ContractAmount  *float64   `json:"contract_amount,omitempty"`
+	// SurveyUnitPrice: kalemin keşifteki (işveren) birim fiyatı. Taşeron birim
+	// fiyatından ayrıdır; yalnızca keşiften gelen kalemlerde dolar.
+	SurveyUnitPrice *float64   `json:"survey_unit_price,omitempty"`
 	RowVersion      int        `json:"row_version"`
 	CreatedAt       time.Time  `json:"created_at"`
 }
@@ -825,6 +828,38 @@ func (h *Handler) ListWorkItems(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out = append(out, wi)
+	}
+	rows.Close()
+	if fin && len(out) > 0 {
+		ids := make([]string, len(out))
+		for i := range out {
+			ids[i] = out[i].ID.String()
+		}
+		srows, err := h.pool.Query(r.Context(),
+			`SELECT work_item_id, birim_fiyat::float8 FROM project_survey_items
+			 WHERE work_item_id = ANY($1::uuid[])`, ids)
+		if err != nil {
+			httpx.Internal(w, r)
+			return
+		}
+		kesif := map[uuid.UUID]float64{}
+		for srows.Next() {
+			var wid uuid.UUID
+			var bf float64
+			if err := srows.Scan(&wid, &bf); err != nil {
+				srows.Close()
+				httpx.Internal(w, r)
+				return
+			}
+			kesif[wid] = bf
+		}
+		srows.Close()
+		for i := range out {
+			if v, ok := kesif[out[i].ID]; ok {
+				vv := v
+				out[i].SurveyUnitPrice = &vv
+			}
+		}
 	}
 	httpx.JSON(w, http.StatusOK, map[string]interface{}{"work_items": out})
 }

@@ -12,7 +12,8 @@ type Sub = {
 };
 type WorkItem = {
   id: string; poz_no: string; description: string; unit: string;
-  contract_qty: number; unit_price?: number; contract_amount?: number; row_version: number;
+  contract_qty: number; unit_price?: number; contract_amount?: number;
+  survey_unit_price?: number; row_version: number;
 };
 
 type Tedarikci = {
@@ -379,7 +380,8 @@ function WorkItemPanel({ projectId, subId, canManage, canDelete, canFin }: {
             <th className="py-1 pr-2">Açıklama</th>
             <th className="py-1 pr-2">Birim</th>
             <th className="py-1 pr-2 text-right">Söz. Mik.</th>
-            {canFin && <th className="py-1 pr-2 text-right">B. Fiyat</th>}
+            {canFin && <th className="py-1 pr-2 text-right" title="Keşifteki işveren birim fiyatı">Keşif B.F (işveren)</th>}
+            {canFin && <th className="py-1 pr-2 text-right">Taşeron B.F</th>}
             {canFin && <th className="py-1 pr-2 text-right">Tutar</th>}
             {canDelete && <th></th>}
           </tr>
@@ -391,7 +393,16 @@ function WorkItemPanel({ projectId, subId, canManage, canDelete, canFin }: {
               <td className="py-1 pr-2">{wi.description}</td>
               <td className="py-1 pr-2">{wi.unit}</td>
               <td className="py-1 pr-2 text-right tabular-nums">{wi.contract_qty}</td>
-              {canFin && <td className="py-1 pr-2 text-right tabular-nums">{wi.unit_price?.toLocaleString("tr-TR")}</td>}
+              {canFin && (
+                <td className="py-1 pr-2 text-right tabular-nums text-beton-500">
+                  {wi.survey_unit_price != null ? wi.survey_unit_price.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}
+                </td>
+              )}
+              {canFin && (
+                <td className={`py-1 pr-2 text-right tabular-nums ${wi.survey_unit_price != null && (wi.unit_price ?? 0) > wi.survey_unit_price ? "text-amber-400" : ""}`}>
+                  {wi.unit_price?.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </td>
+              )}
               {canFin && <td className="py-1 pr-2 text-right tabular-nums">{wi.contract_amount?.toLocaleString("tr-TR")}</td>}
               {canDelete && (
                 <td className="py-1 text-right">
