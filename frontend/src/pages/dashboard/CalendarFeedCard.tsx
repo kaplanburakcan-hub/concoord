@@ -4,6 +4,10 @@ import { api, describeLoadError } from "../../api/client";
 // Kişisel takvim bağlantısı (E12). Belirteç yalnız oluşturulduğu anda gösterilir;
 // sonradan kopyalanamaz. Listede iptal edilebilir bağlantılar görünür.
 
+// Takvim akışı API sunucusunda (backend) çalışır; frontend adresine eklenirse
+// SPA HTML döner ve takvim uygulaması okuyamaz. API tabanı client.ts ile aynıdır.
+const API_BASE = import.meta.env.VITE_API_URL ?? window.location.origin;
+
 type Feed = { id: string; created_at: string; expires_at: string };
 type Created = { id: string; path: string; expires_at: string };
 
@@ -30,7 +34,7 @@ export default function CalendarFeedCard({ projectId }: { projectId: string }) {
     setErr(null);
     try {
       const r = await api<Created>(`/projects/${projectId}/calendar-feeds`, { method: "POST", projectId });
-      setFresh({ url: window.location.origin + r.path, expires: r.expires_at });
+      setFresh({ url: API_BASE + r.path, expires: r.expires_at });
       setCopied(false);
       await load();
     } catch (e) {
