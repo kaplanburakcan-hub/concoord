@@ -771,7 +771,7 @@ export default function AnaSozlesmePage() {
             <label className="flex items-center gap-2 text-sm text-beton-200">
               <input type="checkbox" className="accent-emniyet-500" checked={form.kdv_muaf} disabled={!canEdit}
                 onChange={e => set("kdv_muaf", e.target.checked)} />
-              KDV istisnası var
+              KDV muafiyeti var
               <span className="text-[11px] text-beton-500">(proje künyesiyle aynı kayıt)</span>
             </label>
             {(form.kdv_muaf || form.stopaj_muaf || form.damga_muaf) && (
@@ -788,7 +788,7 @@ export default function AnaSozlesmePage() {
                 <OranInput value={form[o.k]} disabled={!canEdit || (o.k === "kdv_pct" && form.kdv_muaf)}
                   title={o.ipucu} onChange={v => set(o.k, v)} className={`${inpBase} w-28 text-right`} />
                 <p className="text-[11px] text-beton-600 mt-1 max-w-xs">
-                  {o.k === "kdv_pct" && form.kdv_muaf ? "KDV istisnası var; oran uygulanmaz" : o.ipucu}
+                  {o.k === "kdv_pct" && form.kdv_muaf ? "KDV muafiyeti var; oran uygulanmaz" : o.ipucu}
                 </p>
               </Field>
             ))}

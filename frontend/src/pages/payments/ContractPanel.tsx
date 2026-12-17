@@ -507,7 +507,7 @@ export default function ContractPanel({
                   kdvIstisna ? "bg-emniyet-500 text-white-solid" : "text-emniyet-500"
                 }`}
               >
-                {kdvIstisna ? "✓ " : ""}KDV istisnası var
+                {kdvIstisna ? "✓ " : ""}KDV muafiyeti var
               </button>
             </div>
           </div>
