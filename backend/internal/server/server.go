@@ -257,6 +257,8 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			}
 			// GEÇİCİ: dosya envanteri (salt okuma).
 			cr.Get("/files-inventory", storage.InventoryHandler(pool, store))
+			// GEÇİCİ: R2'de olmayan dosyaların kayıtlarını temizler (varsayılan kuru çalıştırma).
+			cr.Post("/purge-missing-files", storage.PurgeHandler(pool, store))
 		})
 
 		// ---- Kişisel takvim akışı (E12): oturum değil, süreli belirteç ister ----
