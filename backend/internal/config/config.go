@@ -76,12 +76,6 @@ type Config struct {
 	// tetiklenen /internal/cron/* uçları için paylaşılan gizli anahtar.
 	// Boşsa bu uçlar 503 ile kapalı kalır (yanlışlıkla açık bırakılmasın).
 	CronSecret string
-	// GEÇİCİ: eski MinIO kaynağı (R2 taşıması). Boşsa uç kapalı.
-	MigrateSrcEndpoint  string
-	MigrateSrcAccessKey string
-	MigrateSrcSecretKey string
-	MigrateSrcBucket    string
-	MigrateSrcUseSSL    bool
 
 	// Google Drive (opsiyonel): Dokümanlar'daki Çizim kategorisi bu klasörün
 	// dosyalarını gösterir. Servis hesabına klasörde okuyucu izni verilmelidir.
@@ -92,10 +86,10 @@ type Config struct {
 
 func Load() (*Config, error) {
 	c := &Config{
-		Env:              getenv("IPKS_ENV", "development"),
-		HTTPAddr:         getenv("IPKS_HTTP_ADDR", ":8080"),
-		LogLevel:         getenv("IPKS_LOG_LEVEL", "info"),
-		DBDSN:            os.Getenv("IPKS_DB_DSN"),
+		Env:         getenv("IPKS_ENV", "development"),
+		HTTPAddr:    getenv("IPKS_HTTP_ADDR", ":8080"),
+		LogLevel:    getenv("IPKS_LOG_LEVEL", "info"),
+		DBDSN:       os.Getenv("IPKS_DB_DSN"),
 		S3Endpoint:       getenv("IPKS_S3_ENDPOINT", "minio:9000"),
 		S3PublicEndpoint: os.Getenv("IPKS_S3_PUBLIC_ENDPOINT"), // boşsa S3Endpoint kullanılır
 		S3AccessKey:      os.Getenv("IPKS_S3_ACCESS_KEY"),
@@ -134,11 +128,6 @@ func Load() (*Config, error) {
 	c.ClamdAddr = os.Getenv("IPKS_CLAMD_ADDR")
 	c.ErrorWebhookURL = os.Getenv("IPKS_ERROR_WEBHOOK_URL")
 	c.CronSecret = os.Getenv("IPKS_CRON_SECRET")
-	c.MigrateSrcEndpoint = os.Getenv("IPKS_MIGRATE_SRC_ENDPOINT")
-	c.MigrateSrcAccessKey = os.Getenv("IPKS_MIGRATE_SRC_ACCESS_KEY")
-	c.MigrateSrcSecretKey = os.Getenv("IPKS_MIGRATE_SRC_SECRET_KEY")
-	c.MigrateSrcBucket = getenv("IPKS_MIGRATE_SRC_BUCKET", "ipks")
-	c.MigrateSrcUseSSL, _ = strconv.ParseBool(getenv("IPKS_MIGRATE_SRC_USE_SSL", "false"))
 	c.GoogleServiceAccountJSON = os.Getenv("IPKS_GOOGLE_SERVICE_ACCOUNT_JSON")
 	c.DriveDrawingsFolderID = os.Getenv("IPKS_DRIVE_CIZIM_FOLDER_ID")
 
