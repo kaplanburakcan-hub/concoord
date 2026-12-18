@@ -105,7 +105,13 @@ func (c *Client) PutObject(ctx context.Context, key, contentType string, body io
 		contentType = "application/octet-stream"
 	}
 	req.Header.Set("Content-Type", contentType)
-	c.signHeader(req, payloadSHA256Hex, []string{"content-type", "host", "x-amz-content-sha256", "x-amz-date"})
+	// HTTPS uç noktalarında (R2) gövde özeti yerine UNSIGNED-PAYLOAD kullanılır.
+	// Canlıda R2 "XAmzContentSHA256Mismatch" (400) döndürdüğü için; bağlantı TLS ile korunur.
+	payload := payloadSHA256Hex
+	if c.cfg.UseSSL {
+		payload = unsignedload
+	}
+	c.signHeader(req, payload, []string{"content-type", "host", "x-amz-content-sha256", "x-amz-date"})
 
 	res, err := c.http.Do(req)
 	if err != nil {
