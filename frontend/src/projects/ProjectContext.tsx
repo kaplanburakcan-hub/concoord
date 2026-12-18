@@ -9,6 +9,7 @@ export type Project = {
   name: string;
   location?: string;
   client_name?: string;
+  contractor_name?: string;
   budget_total?: number;
   contract_amount?: number;
   currency: string;

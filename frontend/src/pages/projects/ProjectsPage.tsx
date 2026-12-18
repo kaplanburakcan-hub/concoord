@@ -133,7 +133,7 @@ const inputCls =
   "w-full rounded-md bg-beton-950 border border-beton-800 px-3 py-1.5 text-sm text-beton-200 outline-none focus:border-emniyet-500";
 
 function NewProjectForm({ onCreated }: { onCreated: (id: string) => void }) {
-  const [f, setF] = useState({ code: "", name: "", client_name: "", currency: "TRY" });
+  const [f, setF] = useState({ code: "", name: "", client_name: "", contractor_name: "", currency: "TRY" });
   const [konum, setKonum] = useState<Konum>({ ulke: TURKIYE, il: "", ilce: "" });
   // Tutar alanları binlik ayraçlı metin olarak tutulur; boşsa gönderilmez.
   const [amounts, setAmounts] = useState({ contract_amount: "", budget_total: "" });
@@ -172,6 +172,7 @@ function NewProjectForm({ onCreated }: { onCreated: (id: string) => void }) {
     ["code", "Proje kodu"],
     ["name", "Proje adı"],
     ["client_name", "İşveren"],
+    ["contractor_name", "Yüklenici (müteahhit firma) *"],
   ];
 
   return (

@@ -242,11 +242,13 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
   const isActive = f.status === "Active";
 
   function validateActiveExtra(): boolean {
-    if (!isActive) return true;
     const fe: Record<string, string> = {};
-    if (!f.site_handover_date) fe.site_handover_date = "proje Aktif iken zorunlu";
-    if (!f.client_rep_name?.trim()) fe.client_rep_name = "proje Aktif iken zorunlu";
-    if (!f.site_manager_name?.trim()) fe.site_manager_name = "proje Aktif iken zorunlu";
+    if (!f.contractor_name?.trim()) fe.contractor_name = "zorunlu";
+    if (isActive) {
+      if (!f.site_handover_date) fe.site_handover_date = "proje Aktif iken zorunlu";
+      if (!f.client_rep_name?.trim()) fe.client_rep_name = "proje Aktif iken zorunlu";
+      if (!f.site_manager_name?.trim()) fe.site_manager_name = "proje Aktif iken zorunlu";
+    }
     setFieldErr(fe);
     return Object.keys(fe).length === 0;
   }
@@ -266,6 +268,7 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
         body: {
           name: f.name,
           client_name: f.client_name,
+          contractor_name: f.contractor_name ?? "",
           location: !adres || adres === eskiOto ? yeniOto : adres,
           currency: f.currency,
           status: f.status,
@@ -319,6 +322,7 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
   const rows: [string, ReactNode][] = [
     ["Proje Türü", project.proje_turu || "—"],
     ["İşveren", project.client_name || "—"],
+    ["Yüklenici", project.contractor_name || "—"],
     ["Adres / Lokasyon", project.location || "—"],
     ["Ülke / İl / İlçe", [project.ulke, project.il, project.ilce].filter(Boolean).join(" / ") || "—"],
     ...(project.enlem != null && project.boylam != null ? [
@@ -430,6 +434,9 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
         )}
       </Field>
       <Field label="İşveren"><input className={inp} value={f.client_name || ""} onChange={(e) => setF({ ...f, client_name: e.target.value })} /></Field>
+      <Field label="Yüklenici (müteahhit firma) *" error={fieldErr.contractor_name}>
+        <input className={inp} value={f.contractor_name || ""} onChange={(e) => setF({ ...f, contractor_name: e.target.value })} />
+      </Field>
       <LocationFields
         value={{ ulke: f.ulke ?? TURKIYE, il: f.il ?? "", ilce: f.ilce ?? "" }}
         onChange={(k) => setF((o) => ({

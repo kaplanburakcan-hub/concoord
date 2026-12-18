@@ -44,3 +44,15 @@ func TestValidateMilestone(t *testing.T) {
 		t.Fatalf("nil ağırlık reddedildi: %v", f)
 	}
 }
+
+func TestValidateContractor(t *testing.T) {
+	if f := ValidateContractor(""); f["contractor_name"] == "" {
+		t.Fatal("boş yüklenici reddedilmeli")
+	}
+	if f := ValidateContractor("   "); f["contractor_name"] == "" {
+		t.Fatal("yalnız boşluk yüklenici reddedilmeli")
+	}
+	if f := ValidateContractor("ASELSAN TEST MÜTEAHHİT A.Ş."); len(f) != 0 {
+		t.Fatalf("geçerli yüklenici reddedildi: %v", f)
+	}
+}

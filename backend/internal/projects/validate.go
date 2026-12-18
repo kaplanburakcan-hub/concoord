@@ -81,3 +81,13 @@ func ValidateMilestone(name, status string, weightPct *float64) map[string]strin
 	}
 	return f
 }
+
+// ValidateContractor — yüklenici (müteahhit firma) proje açılışında zorunludur.
+// Boş map = geçerli.
+func ValidateContractor(name string) map[string]string {
+	f := map[string]string{}
+	if strings.TrimSpace(name) == "" {
+		f["contractor_name"] = "zorunlu"
+	}
+	return f
+}
