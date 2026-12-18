@@ -255,6 +255,8 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 				})
 				cr.Post("/migrate-minio-to-r2", storage.MigrateHandler(srcStore, store))
 			}
+			// GEÇİCİ: dosya envanteri (salt okuma).
+			cr.Get("/files-inventory", storage.InventoryHandler(pool, store))
 		})
 
 		// ---- Kişisel takvim akışı (E12): oturum değil, süreli belirteç ister ----
