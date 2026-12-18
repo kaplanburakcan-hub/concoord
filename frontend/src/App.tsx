@@ -49,6 +49,7 @@ import TedarikciPerformansPage from "./pages/procurement/TedarikciPerformansPage
 import MaliyetKodlariPage from "./pages/project/MaliyetKodlariPage";
 import RisklerPage from "./pages/project/RisklerPage";
 import ProjeKesfiPage from "./pages/project/ProjeKesfiPage";
+import ButcePage from "./pages/project/ButcePage";
 import IdariHakedisPage from "./pages/payments/IdariHakedisPage";
 import PersonelPage from "./pages/project/PersonelPage";
 import ImalatRaporlariPage from "./pages/project/ImalatRaporlariPage";
@@ -403,6 +404,7 @@ export default function App() {
                       <Route path="/proje/ozet" element={<RequirePerm perm="projects.view"><ProjectSummaryPage /></RequirePerm>} />
                       <Route path="/proje/paydaslar" element={<RequirePerm perm="projects.view"><ProjePaydaslariPage /></RequirePerm>} />
                       <Route path="/proje/kesif" element={<RequirePerm perm="projects.view"><ProjeKesfiPage /></RequirePerm>} />
+                      <Route path="/proje/butce" element={<RequirePerm perm="projects.view"><ButcePage /></RequirePerm>} />
                       <Route path="/proje/personel" element={<RequirePerm perm="reports.view"><PersonelPage /></RequirePerm>} />
                       <Route path="/aylik-raporlar/imalat" element={<RequirePerm perm="reports.view_financial_reports"><ImalatRaporlariPage /></RequirePerm>} />
                       <Route path="/proje/is-programi" element={<RequirePerm perm="schedule.view"><IsProgramiPage /></RequirePerm>} />

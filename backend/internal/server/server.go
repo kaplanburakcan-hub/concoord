@@ -44,6 +44,7 @@ import (
 	"github.com/ipks/ipks/backend/internal/payments"
 	"github.com/ipks/ipks/backend/internal/personnel"
 	"github.com/ipks/ipks/backend/internal/procurement"
+	"github.com/ipks/ipks/backend/internal/budget"
 	"github.com/ipks/ipks/backend/internal/projects"
 	"github.com/ipks/ipks/backend/internal/rbac"
 	"github.com/ipks/ipks/backend/internal/reports"
@@ -103,6 +104,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 		log.Error("minio bucket hazırlanamadı", "err", err)
 	}
 	projectH := projects.NewHandler(pool, store, eval, recorder, log)
+	budgetH := budget.NewHandler(pool, recorder, log)
 	docH := documents.NewHandler(pool, store, recorder, log)
 	if err := docH.ConfigureDrive(cfg.GoogleServiceAccountJSON, cfg.DriveDrawingsFolderID); err != nil {
 		log.Error("google drive çizim klasörü yapılandırılamadı", "err", err)
@@ -294,6 +296,10 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			pr.With(mw.RequirePermission("contracts.edit_main")).Put("/projects/{projectID}/tax-info", projectH.PutTaxInfo)
 			pr.With(mw.RequirePermission("projects.delete")).Delete("/projects/{projectID}", projectH.DeleteProject)
 			pr.With(mw.RequirePermission("projects.edit")).Post("/projects/{projectID}/location-map", projectH.RefreshLocationMap)
+			// Proje bütçesi: başlangıç (0) ve revizyonlar; her kayıt tam snapshot.
+			pr.With(mw.RequirePermission("projects.view")).Get("/projects/{projectID}/budget", budgetH.Get)
+			pr.With(mw.RequirePermission("projects.view")).Get("/projects/{projectID}/budget/revisions", budgetH.Revisions)
+			pr.With(mw.RequirePermission("projects.edit")).Post("/projects/{projectID}/budget/revisions", budgetH.Save)
 
 			// Milestone'lar (görüntüleme: projects.view; değişiklik: projects.edit)
 			pr.With(mw.RequirePermission("projects.view")).Get("/projects/{projectID}/milestones", projectH.ListMilestones)
