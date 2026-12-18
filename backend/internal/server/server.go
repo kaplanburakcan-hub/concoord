@@ -243,6 +243,18 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			cr.Post("/check-rental-contracts", machinesH.CheckRentalContracts)
 			// Blok 2 Aşama 2: PDKS konum verisi KVKK saklama süresi (varsayılan 730 gün).
 			cr.Post("/purge-attendance-location", attendanceH.PurgeStaleLocations)
+			// GEÇİCİ: eski MinIO'dan R2'ye nesne taşıma (kaynak yapılandırılmamışsa kapalı).
+			if cfg.MigrateSrcEndpoint != "" {
+				srcStore := storage.New(storage.Config{
+					Endpoint:  cfg.MigrateSrcEndpoint,
+					AccessKey: cfg.MigrateSrcAccessKey,
+					SecretKey: cfg.MigrateSrcSecretKey,
+					Bucket:    cfg.MigrateSrcBucket,
+					Region:    cfg.S3Region,
+					UseSSL:    cfg.MigrateSrcUseSSL,
+				})
+				cr.Post("/migrate-minio-to-r2", storage.MigrateHandler(srcStore, store))
+			}
 		})
 
 		// ---- Kişisel takvim akışı (E12): oturum değil, süreli belirteç ister ----
