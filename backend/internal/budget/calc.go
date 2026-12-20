@@ -2,7 +2,7 @@ package budget
 
 import "math"
 
-// Line — bütçe satırı. Kind "percent" ise tutar, ara toplam (A+B+C) üzerinden
+// Line — bütçe satırı. Kind "percent" ise tutar, taban (ara toplam) üzerinden
 // RatePct ile sunucuda hesaplanır. Kind "amount" ise tutar doğrudan girilir.
 type Line struct {
 	GroupCode string   `json:"group_code"`
@@ -19,19 +19,20 @@ type Summary struct {
 	Direct      float64 `json:"direct"`      // A
 	Indirect    float64 `json:"indirect"`    // B
 	Central     float64 `json:"central"`     // C
-	AraToplam   float64 `json:"ara_toplam"`  // A+B+C (yüzde kalemlerinin tabanı)
+	Provisional float64 `json:"provisional"` // P
+	AraToplam   float64 `json:"ara_toplam"`  // A+B+C+P (yüzde kalemlerinin tabanı)
 	Statutory   float64 `json:"statutory"`   // D
 	Reserves    float64 `json:"reserves"`    // E
-	Provisional float64 `json:"provisional"` // P (ayrı satır)
 	Management  float64 `json:"management"`  // F
 	Profit      float64 `json:"profit"`      // G
-	GrandTotal  float64 `json:"grand_total"` // ara + D + E + P + F + G
+	GrandTotal  float64 `json:"grand_total"` // ara + D + E + F + G
 }
 
 func round2(v float64) float64 { return math.Round(v*100) / 100 }
 
-// Compute — yüzde kalemlerinin tutarını hesaplar (yerinde günceller) ve grup
-// toplamlarını döndürür. Taban A+B+C'dir; yüzde kalemleri tabana girmez.
+// Compute — taban (A+B+C+P) toplanır, yüzde kalemleri bu tabandan hesaplanır
+// (yerinde günceller), ardından grup toplamları döner. Genel toplam P'yi
+// tabana bir kez dahil eder: ara(A+B+C+P) + D + E + F + G.
 func Compute(lines []Line) Summary {
 	var s Summary
 	for _, l := range lines {
@@ -42,9 +43,11 @@ func Compute(lines []Line) Summary {
 			s.Indirect += l.Amount
 		case "C":
 			s.Central += l.Amount
+		case "P":
+			s.Provisional += l.Amount
 		}
 	}
-	s.AraToplam = s.Direct + s.Indirect + s.Central
+	s.AraToplam = s.Direct + s.Indirect + s.Central + s.Provisional
 	for i := range lines {
 		if lines[i].Kind == "percent" {
 			rate := 0.0
@@ -59,8 +62,6 @@ func Compute(lines []Line) Summary {
 			s.Statutory += l.Amount
 		case "E":
 			s.Reserves += l.Amount
-		case "P":
-			s.Provisional += l.Amount
 		case "F":
 			s.Management += l.Amount
 		case "G":
@@ -68,9 +69,9 @@ func Compute(lines []Line) Summary {
 		}
 	}
 	s.Direct, s.Indirect, s.Central = round2(s.Direct), round2(s.Indirect), round2(s.Central)
-	s.AraToplam = round2(s.AraToplam)
-	s.Statutory, s.Reserves, s.Provisional = round2(s.Statutory), round2(s.Reserves), round2(s.Provisional)
+	s.Provisional, s.AraToplam = round2(s.Provisional), round2(s.AraToplam)
+	s.Statutory, s.Reserves = round2(s.Statutory), round2(s.Reserves)
 	s.Management, s.Profit = round2(s.Management), round2(s.Profit)
-	s.GrandTotal = round2(s.AraToplam + s.Statutory + s.Reserves + s.Provisional + s.Management + s.Profit)
+	s.GrandTotal = round2(s.AraToplam + s.Statutory + s.Reserves + s.Management + s.Profit)
 	return s
 }

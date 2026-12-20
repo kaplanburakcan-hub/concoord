@@ -39,7 +39,7 @@ const GRUPLAR: [string, string][] = [
   ["C", "C — Merkez ofis ve finansman"],
   ["D", "D — Kanuni, sözleşmesel ve sigorta giderleri"],
   ["E", "E — Risk ve rezervler"],
-  ["P", "P — Provizyonel kalemler (ayrı satır)"],
+  ["P", "P — Provizyonel kalemler (tabana dahil)"],
   ["F", "F — Yönetim rezervi"],
   ["G", "G — Müteahhit karı (ara toplam üzerinden)"],
 ];
@@ -52,14 +52,14 @@ const para = (v: number) => v.toLocaleString("tr-TR", { minimumFractionDigits: 2
 // Sunucudaki hesapla aynı mantık — yalnızca canlı önizleme için; kaydı sunucu yeniden hesaplar.
 function canliOzet(lines: Line[], rates: Record<string, string>, amounts: Record<string, string>) {
   const tutar = (l: Line) => (l.kind === "amount" ? trToNumber(amounts[l.line_code] ?? "") || 0 : 0);
-  const ara = lines.filter((l) => ["A", "B", "C"].includes(l.group_code)).reduce((s, l) => s + tutar(l), 0);
+  const ara = lines.filter((l) => ["A", "B", "C", "P"].includes(l.group_code)).reduce((s, l) => s + tutar(l), 0);
   const tut = (l: Line) => {
     if (l.kind === "amount") return tutar(l);
     const oran = parseFloat((rates[l.line_code] ?? "0").replace(",", ".")) || 0;
     return (ara * oran) / 100;
   };
   const grup = (g: string) => lines.filter((l) => l.group_code === g).reduce((s, l) => s + tut(l), 0);
-  const toplam = ara + grup("D") + grup("E") + grup("P") + grup("F") + grup("G");
+  const toplam = ara + grup("D") + grup("E") + grup("F") + grup("G");
   return { ara, toplam };
 }
 
@@ -166,7 +166,7 @@ export default function ButcePage() {
           <div className="text-2xl font-semibold text-beton-100" data-testid="grand-total">
             {para(onizleme.toplam)} TL
           </div>
-          <div className="text-xs text-beton-500">Ara toplam (A+B+C): {para(onizleme.ara)} TL</div>
+          <div className="text-xs text-beton-500">Taban (A+B+C+P): {para(onizleme.ara)} TL</div>
         </div>
       </div>
 

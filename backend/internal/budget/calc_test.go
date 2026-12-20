@@ -43,3 +43,27 @@ func TestMergeRejectsUnknownAndKeepsAllGroups(t *testing.T) {
 		t.Fatalf("şablondaki tüm satırlar dönmeli")
 	}
 }
+
+// Provizyonel kalem tabana girer: müteahhit karı (%5) A+B+C+P üzerinden hesaplanır;
+// genel toplamda P bir kez yer alır.
+func TestProvisionalIncludedInPercentBase(t *testing.T) {
+	lines := TemplateLines()
+	for i := range lines {
+		switch lines[i].LineCode {
+		case "C1":
+			lines[i].Amount = 1000
+		case "P1":
+			lines[i].Amount = 1000
+		}
+	}
+	s := Compute(lines)
+	if s.AraToplam != 2000 {
+		t.Fatalf("taban 2000 olmalı, %v", s.AraToplam)
+	}
+	if s.Profit != 100 {
+		t.Fatalf("müteahhit karı %%5 of 2000 = 100 olmalı, %v", s.Profit)
+	}
+	if s.GrandTotal != round2(2000+s.Statutory+s.Reserves+s.Management+s.Profit) {
+		t.Fatalf("genel toplam P'yi ikinci kez saymamalı: %v", s.GrandTotal)
+	}
+}
