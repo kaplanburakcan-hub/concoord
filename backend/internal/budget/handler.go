@@ -242,6 +242,13 @@ func (h *Handler) Save(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Künye Yapım Bütçesi = son revizyonun genel toplamı (tek kaynak).
+	if _, err := tx.Exec(r.Context(),
+		`UPDATE projects SET budget_total=$2, row_version=row_version+1 WHERE id=$1`, pid, summary.GrandTotal); err != nil {
+		h.log.Error("künye bütçe eşitleme", "err", err)
+		httpx.Internal(w, r)
+		return
+	}
 	m := audit.MetaFrom(r.Context())
 	if err := h.rec.RecordTx(r.Context(), tx, audit.Entry{
 		ActorID: m.ActorID, Entity: "project_budgets", EntityID: budgetID.String(), Action: audit.ActionInsert,

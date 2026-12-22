@@ -421,6 +421,21 @@ func (h *Handler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 	}
 	budget := before.BudgetTotal
 	if req.BudgetTotal != nil {
+		// Yapım bütçesi bütçe revizyonlarından türetilir: revizyon varken elle
+		// değiştirilemez (değer bütçe ekranındaki son revizyonla senkron kalır).
+		degisti := before.BudgetTotal == nil || *before.BudgetTotal != *req.BudgetTotal
+		if degisti {
+			var revVar bool
+			if err := tx.QueryRow(r.Context(),
+				`SELECT EXISTS(SELECT 1 FROM project_budgets WHERE project_id=$1)`, pid).Scan(&revVar); err != nil {
+				httpx.Internal(w, r)
+				return
+			}
+			if revVar {
+				httpx.ValidationFailed(w, r, map[string]string{"budget_total": "Yapım bütçesi Proje Bütçesi ekranındaki son revizyondan gelir; buradan değiştirilemez"})
+				return
+			}
+		}
 		budget = req.BudgetTotal
 	}
 	contractAmount := before.ContractAmount

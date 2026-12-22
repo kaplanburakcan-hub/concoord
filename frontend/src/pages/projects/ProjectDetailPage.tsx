@@ -479,7 +479,7 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
         <MoneyInput testId="contract_amount" className={inp} value={tutar.contract_amount}
           onChange={(v) => setTutar((t) => ({ ...t, contract_amount: v }))} />
       </Field>
-      <Field label="Yapım Bütçesi">
+      <Field label="Yapım Bütçesi (bütçe ekranından)">
         <MoneyInput testId="budget_total" className={inp} value={tutar.budget_total}
           onChange={(v) => setTutar((t) => ({ ...t, budget_total: v }))} />
       </Field>
