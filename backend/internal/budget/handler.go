@@ -87,7 +87,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r)
 		return
 	}
-	rows, err := h.pool.Query(r.Context(), `SELECT group_code, line_code, name, kind, rate_pct::float8, amount::float8, note
+	rows, err := h.pool.Query(r.Context(), `SELECT group_code, line_code, COALESCE(parent_code,''), name, kind, rate_pct::float8, amount::float8, note
 		FROM project_budget_lines WHERE budget_id=$1 ORDER BY sort_order, line_code`, id)
 	if err != nil {
 		httpx.Internal(w, r)
@@ -97,7 +97,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	lines := []Line{}
 	for rows.Next() {
 		var l Line
-		if err := rows.Scan(&l.GroupCode, &l.LineCode, &l.Name, &l.Kind, &l.RatePct, &l.Amount, &l.Note); err != nil {
+		if err := rows.Scan(&l.GroupCode, &l.LineCode, &l.ParentCode, &l.Name, &l.Kind, &l.RatePct, &l.Amount, &l.Note); err != nil {
 			httpx.Internal(w, r)
 			return
 		}
@@ -140,7 +140,7 @@ func (h *Handler) Revisions(w http.ResponseWriter, r *http.Request) {
 	rows.Close()
 	out := []revisionDTO{}
 	for _, hd := range heads {
-		lr, err := h.pool.Query(r.Context(), `SELECT group_code, line_code, name, kind, rate_pct::float8, amount::float8, note
+		lr, err := h.pool.Query(r.Context(), `SELECT group_code, line_code, COALESCE(parent_code,''), name, kind, rate_pct::float8, amount::float8, note
 			FROM project_budget_lines WHERE budget_id=$1 ORDER BY sort_order, line_code`, hd.id)
 		if err != nil {
 			httpx.Internal(w, r)
@@ -149,7 +149,7 @@ func (h *Handler) Revisions(w http.ResponseWriter, r *http.Request) {
 		var lines []Line
 		for lr.Next() {
 			var l Line
-			if err := lr.Scan(&l.GroupCode, &l.LineCode, &l.Name, &l.Kind, &l.RatePct, &l.Amount, &l.Note); err != nil {
+			if err := lr.Scan(&l.GroupCode, &l.LineCode, &l.ParentCode, &l.Name, &l.Kind, &l.RatePct, &l.Amount, &l.Note); err != nil {
 				lr.Close()
 				httpx.Internal(w, r)
 				return
@@ -179,19 +179,19 @@ func (h *Handler) Save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Reason = strings.TrimSpace(req.Reason)
-	merged, unknown := Merge(req.Lines)
-	if len(unknown) > 0 {
-		httpx.ValidationFailed(w, r, map[string]string{"lines": "bilinmeyen kalem: " + strings.Join(unknown, ", ")})
+	if errs := Validate(req.Lines); len(errs) > 0 {
+		httpx.ValidationFailed(w, r, errs)
 		return
 	}
-	for _, l := range merged {
-		if l.Amount < 0 {
-			httpx.ValidationFailed(w, r, map[string]string{l.LineCode: "negatif olamaz"})
-			return
-		}
-		if l.Kind == "percent" && l.RatePct != nil && (*l.RatePct < 0 || *l.RatePct > 100) {
-			httpx.ValidationFailed(w, r, map[string]string{l.LineCode: "oran 0–100 arasında olmalı"})
-			return
+	// Alt kalemi olan üst kalemin tutarı Compute içinde alt kalemlerden hesaplanır.
+	merged := make([]Line, len(req.Lines))
+	copy(merged, req.Lines)
+	for i := range merged {
+		merged[i].Name = strings.TrimSpace(merged[i].Name)
+		if merged[i].Kind == "percent" {
+			merged[i].Amount = 0
+		} else {
+			merged[i].RatePct = nil
 		}
 	}
 	summary := Compute(merged)
@@ -234,9 +234,9 @@ func (h *Handler) Save(w http.ResponseWriter, r *http.Request) {
 	}
 	for i, l := range merged {
 		if _, err := tx.Exec(r.Context(), `INSERT INTO project_budget_lines
-			(budget_id, group_code, line_code, name, kind, rate_pct, amount, note, sort_order)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-			budgetID, l.GroupCode, l.LineCode, l.Name, l.Kind, l.RatePct, l.Amount, l.Note, i); err != nil {
+			(budget_id, group_code, line_code, parent_code, name, kind, rate_pct, amount, note, sort_order)
+			VALUES ($1,$2,$3,NULLIF($4,''),$5,$6,$7,$8,$9,$10)`,
+			budgetID, l.GroupCode, l.LineCode, l.ParentCode, l.Name, l.Kind, l.RatePct, l.Amount, l.Note, i); err != nil {
 			h.log.Error("bütçe satırı", "err", err)
 			httpx.Internal(w, r)
 			return

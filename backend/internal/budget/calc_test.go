@@ -34,16 +34,6 @@ func TestComputeMatchesExcel(t *testing.T) {
 	check("grand", s.GrandTotal, 780371102.60)
 }
 
-func TestMergeRejectsUnknownAndKeepsAllGroups(t *testing.T) {
-	out, unknown := Merge([]Line{{LineCode: "ZZ9", Amount: 5}, {LineCode: "A1", Amount: 10}})
-	if len(unknown) != 1 || unknown[0] != "ZZ9" {
-		t.Fatalf("bilinmeyen kod yakalanmadı: %v", unknown)
-	}
-	if len(out) != len(TemplateLines()) {
-		t.Fatalf("şablondaki tüm satırlar dönmeli")
-	}
-}
-
 // Provizyonel kalem tabana girer: müteahhit karı (%5) A+B+C+P üzerinden hesaplanır;
 // genel toplamda P bir kez yer alır.
 func TestProvisionalIncludedInPercentBase(t *testing.T) {

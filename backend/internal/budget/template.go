@@ -1,8 +1,12 @@
 package budget
 
-// Şablon — PMP/FIDIC yapısına göre (Genel_Gider_Ozet_Aselsan_PMP_Guncel.xlsx).
-// Tüm gruplar her zaman listelenir; kullanıcı boş bıraksa bile kalem atlanmaz.
-// Varsayılan oranlar Excel'den alınmıştır.
+// Başlangıç şablonu — PMP/FIDIC yapısına göre (Genel_Gider_Ozet_Aselsan_PMP_Guncel.xlsx).
+// Şablon yalnızca başlangıç noktasıdır: kullanıcı kalemleri düzenleyip silebilir,
+// yeni kalem ve alt kalem ekleyebilir. Her ana grupta en az bir kalem kalmalıdır
+// (bkz. Validate). Varsayılan oranlar Excel'den alınmıştır.
+
+// MainGroups — bütçede zorunlu ana gruplar (her birinde en az bir kalem olmalı).
+var MainGroups = []string{"A", "B", "C", "D", "E", "F", "G", "P"}
 
 type templateLine struct {
 	group, code, name, kind string
@@ -64,43 +68,4 @@ func TemplateLines() []Line {
 		out = append(out, l)
 	}
 	return out
-}
-
-// Merge — kullanıcının gönderdiği değerleri şablona bindirir. Şablonda olmayan
-// kod reddedilir (ok=false, bilinmeyen kodlar döner). Şablondaki tüm satırlar
-// her zaman döner.
-func Merge(submitted []Line) ([]Line, []string) {
-	byCode := map[string]Line{}
-	for _, l := range submitted {
-		byCode[l.LineCode] = l
-	}
-	var unknown []string
-	known := map[string]bool{}
-	for _, t := range template {
-		known[t.code] = true
-	}
-	for _, l := range submitted {
-		if !known[l.LineCode] {
-			unknown = append(unknown, l.LineCode)
-		}
-	}
-	out := TemplateLines()
-	for i := range out {
-		in, ok := byCode[out[i].LineCode]
-		if !ok {
-			continue
-		}
-		if out[i].Kind == "percent" {
-			if in.RatePct != nil {
-				out[i].RatePct = in.RatePct
-			}
-		} else {
-			out[i].Amount = in.Amount
-		}
-		if out[i].GroupCode == "P" && in.Name != "" {
-			out[i].Name = in.Name
-		}
-		out[i].Note = in.Note
-	}
-	return out, unknown
 }

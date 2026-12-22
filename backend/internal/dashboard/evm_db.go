@@ -81,6 +81,7 @@ func LoadEVM(ctx context.Context, pool *pgxpool.Pool, pid uuid.UUID, now time.Ti
 		FROM project_budgets b
 		JOIN project_budget_lines l ON l.budget_id = b.id
 		WHERE b.project_id = $1
+		  AND l.parent_code IS NULL
 		  AND b.revision_no = (SELECT MAX(pb.revision_no) FROM project_budgets pb WHERE pb.project_id = $1)`,
 		pid).Scan(&revizyonToplam); err != nil {
 		return nil, err

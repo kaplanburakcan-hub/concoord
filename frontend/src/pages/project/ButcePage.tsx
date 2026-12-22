@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { api, RequestError } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
 import { useProjects } from "../../projects/ProjectContext";
@@ -9,6 +10,7 @@ import { amountToInput, trToNumber } from "../../lib/money";
 type Line = {
   group_code: string;
   line_code: string;
+  parent_code: string;
   name: string;
   kind: "amount" | "percent";
   rate_pct: number | null;
@@ -33,6 +35,8 @@ type Current = {
 
 type RevisionRow = { revision_no: number; reason: string; created_at: string; summary: Summary };
 
+type EkleForm = { grup: string; ust: string; ad: string; tur: "amount" | "percent"; oran: string };
+
 const GRUPLAR: [string, string][] = [
   ["A", "A — Direkt maliyetler (disiplin bazında)"],
   ["B", "B — Şantiye endirekt giderleri"],
@@ -44,23 +48,61 @@ const GRUPLAR: [string, string][] = [
   ["G", "G — Müteahhit karı (ara toplam üzerinden)"],
 ];
 
+const KISA: Record<string, string> = {
+  A: "Direkt maliyet", B: "Şantiye endirekt", C: "Merkez ofis", D: "Kanuni ve sigorta",
+  E: "Risk ve rezerv", P: "Provizyonel", F: "Yönetim rezervi", G: "Müteahhit karı",
+};
+
+// Modern, birbirinden ayrışan grup renkleri (pasta grafik ve açıklama için ortak).
+const RENK: Record<string, string> = {
+  A: "#f59e0b", B: "#3b82f6", C: "#10b981", D: "#8b5cf6",
+  E: "#ef4444", P: "#14b8a6", F: "#64748b", G: "#ec4899",
+};
+
 const inputCls =
   "w-full rounded-md bg-beton-950 border border-beton-800 px-3 py-1.5 text-sm text-beton-200 outline-none focus:border-emniyet-500 text-right";
 
 const para = (v: number) => v.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+const oran = (s: string | undefined) => parseFloat((s ?? "0").replace(",", ".")) || 0;
+
+type Hesap = {
+  tutar: Record<string, number>; // her satırın hesaplanan tutarı (alt kalemler dâhil)
+  grup: Record<string, number>; // ana grup toplamları (yalnızca üst düzey satırlar)
+  ara: number;
+  toplam: number;
+};
+
 // Sunucudaki hesapla aynı mantık — yalnızca canlı önizleme için; kaydı sunucu yeniden hesaplar.
-function canliOzet(lines: Line[], rates: Record<string, string>, amounts: Record<string, string>) {
-  const tutar = (l: Line) => (l.kind === "amount" ? trToNumber(amounts[l.line_code] ?? "") || 0 : 0);
-  const ara = lines.filter((l) => ["A", "B", "C", "P"].includes(l.group_code)).reduce((s, l) => s + tutar(l), 0);
-  const tut = (l: Line) => {
-    if (l.kind === "amount") return tutar(l);
-    const oran = parseFloat((rates[l.line_code] ?? "0").replace(",", ".")) || 0;
-    return (ara * oran) / 100;
-  };
-  const grup = (g: string) => lines.filter((l) => l.group_code === g).reduce((s, l) => s + tut(l), 0);
-  const toplam = ara + grup("D") + grup("E") + grup("F") + grup("G");
-  return { ara, toplam };
+// Üst kalemin tutarı alt kalemlerin toplamıdır; genel toplam yalnızca üst düzey satırları sayar.
+function hesapla(lines: Line[], amounts: Record<string, string>, rates: Record<string, string>): Hesap {
+  const tutar: Record<string, number> = {};
+  const girdi = (kod: string) => trToNumber(amounts[kod] ?? "") || 0;
+  for (const l of lines) {
+    if (l.parent_code) tutar[l.line_code] = l.kind === "amount" ? girdi(l.line_code) : 0;
+  }
+  for (const l of lines) {
+    if (l.parent_code) continue;
+    const altlar = lines.filter((c) => c.parent_code === l.line_code);
+    if (altlar.length > 0) {
+      tutar[l.line_code] = altlar.reduce((s, c) => s + (tutar[c.line_code] ?? 0), 0);
+    } else if (l.kind === "amount") {
+      tutar[l.line_code] = girdi(l.line_code);
+    }
+  }
+  const ara = lines
+    .filter((l) => !l.parent_code && ["A", "B", "C", "P"].includes(l.group_code))
+    .reduce((s, l) => s + (tutar[l.line_code] ?? 0), 0);
+  for (const l of lines) {
+    if (!l.parent_code && l.kind === "percent") tutar[l.line_code] = (ara * oran(rates[l.line_code])) / 100;
+  }
+  const grup: Record<string, number> = {};
+  for (const l of lines) {
+    if (l.parent_code) continue;
+    grup[l.group_code] = (grup[l.group_code] ?? 0) + (tutar[l.line_code] ?? 0);
+  }
+  const toplam = ara + (grup.D ?? 0) + (grup.E ?? 0) + (grup.F ?? 0) + (grup.G ?? 0);
+  return { tutar, grup, ara, toplam };
 }
 
 export default function ButcePage() {
@@ -70,6 +112,7 @@ export default function ButcePage() {
   const canEdit = can("projects.edit");
 
   const [data, setData] = useState<Current | null>(null);
+  const [draft, setDraft] = useState<Line[]>([]);
   const [gecmis, setGecmis] = useState<RevisionRow[]>([]);
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [rates, setRates] = useState<Record<string, string>>({});
@@ -79,6 +122,7 @@ export default function ButcePage() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [ekle, setEkle] = useState<EkleForm | null>(null);
 
   function fillFrom(d: Current) {
     const a: Record<string, string> = {};
@@ -91,6 +135,7 @@ export default function ButcePage() {
       n[l.line_code] = l.name;
       no[l.line_code] = l.note;
     }
+    setDraft(d.lines);
     setAmounts(a); setRates(r); setNames(n); setNotes(no);
   }
 
@@ -106,6 +151,7 @@ export default function ButcePage() {
       fillFrom(d);
       setGecmis(g.revisions);
       setReason("");
+      setEkle(null);
     } catch (e) {
       setLoadErr(e instanceof RequestError ? e.message : "Bütçe yüklenemedi.");
     }
@@ -113,8 +159,76 @@ export default function ButcePage() {
 
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [pid]);
 
-  const lines = data?.lines ?? [];
-  const onizleme = useMemo(() => canliOzet(lines, rates, amounts), [lines, rates, amounts]);
+  const hesap = useMemo(() => hesapla(draft, amounts, rates), [draft, amounts, rates]);
+
+  function kodVarMi(kod: string) {
+    return draft.some((l) => l.line_code === kod);
+  }
+
+  function yeniAnaKod(grup: string) {
+    const sayilar = draft
+      .filter((l) => l.group_code === grup && !l.parent_code)
+      .map((l) => Number(/^[A-Za-z](\d+)$/.exec(l.line_code)?.[1] ?? 0));
+    let n = Math.max(0, ...sayilar) + 1;
+    while (kodVarMi(`${grup}${n}`)) n++;
+    return `${grup}${n}`;
+  }
+
+  function yeniAltKod(ust: string) {
+    let k = draft.filter((l) => l.parent_code === ust).length + 1;
+    while (kodVarMi(`${ust}.${k}`)) k++;
+    return `${ust}.${k}`;
+  }
+
+  function alanEkle() {
+    if (!ekle) return;
+    const ad = ekle.ad.trim();
+    if (!ad) { setErr("Kalem adı zorunlu."); return; }
+    const ust = ekle.ust ? draft.find((l) => l.line_code === ekle.ust) : undefined;
+    const kod = ust ? yeniAltKod(ust.line_code) : yeniAnaKod(ekle.grup);
+    const tur = ust ? "amount" : ekle.tur;
+    const yeni: Line = {
+      group_code: ust ? ust.group_code : ekle.grup,
+      line_code: kod,
+      parent_code: ust ? ust.line_code : "",
+      name: ad,
+      kind: tur,
+      rate_pct: tur === "percent" ? oran(ekle.oran) : null,
+      amount: 0,
+      note: "",
+    };
+    // Yeni satır, aynı grubun (veya üst kalemin) son satırının arkasına eklenir.
+    const hedefGrup = ust ? ust.group_code : ekle.grup;
+    let son = -1;
+    draft.forEach((l, i) => {
+      const ayniHedef = ust
+        ? l.line_code === ust.line_code || l.parent_code === ust.line_code
+        : l.group_code === hedefGrup;
+      if (ayniHedef) son = i;
+    });
+    const next = [...draft];
+    next.splice(son + 1, 0, yeni);
+    setDraft(next);
+    setAmounts({ ...amounts, [kod]: "" });
+    setRates({ ...rates, [kod]: tur === "percent" ? ekle.oran : "" });
+    setNames({ ...names, [kod]: ad });
+    setNotes({ ...notes, [kod]: "" });
+    setEkle(null);
+    setErr(null);
+  }
+
+  function satirSil(kod: string) {
+    const satir = draft.find((l) => l.line_code === kod);
+    if (!satir) return;
+    const silinecek = new Set([kod, ...draft.filter((l) => l.parent_code === kod).map((l) => l.line_code)]);
+    const kalan = draft.filter((l) => !silinecek.has(l.line_code) && l.group_code === satir.group_code);
+    if (kalan.length === 0) {
+      setErr(`${satir.group_code} grubu boş kalamaz; grupta en az bir kalem olmalı.`);
+      return;
+    }
+    setDraft(draft.filter((l) => !silinecek.has(l.line_code)));
+    setErr(null);
+  }
 
   async function kaydet() {
     if (!pid || !data) return;
@@ -123,15 +237,19 @@ export default function ButcePage() {
     try {
       const body = {
         reason,
-        lines: lines.map((l) => ({
-          group_code: l.group_code,
-          line_code: l.line_code,
-          name: names[l.line_code] ?? l.name,
-          kind: l.kind,
-          rate_pct: l.kind === "percent" ? parseFloat((rates[l.line_code] ?? "0").replace(",", ".")) || 0 : null,
-          amount: l.kind === "amount" ? trToNumber(amounts[l.line_code] ?? "") || 0 : 0,
-          note: notes[l.line_code] ?? "",
-        })),
+        lines: draft.map((l) => {
+          const altli = draft.some((c) => c.parent_code === l.line_code);
+          return {
+            group_code: l.group_code,
+            line_code: l.line_code,
+            parent_code: l.parent_code || "",
+            name: names[l.line_code] ?? l.name,
+            kind: l.kind,
+            rate_pct: l.kind === "percent" ? oran(rates[l.line_code]) : null,
+            amount: l.kind === "amount" && !altli ? trToNumber(amounts[l.line_code] ?? "") || 0 : 0,
+            note: notes[l.line_code] ?? "",
+          };
+        }),
       };
       await api(`/projects/${pid}/budget/revisions`, { method: "POST", body });
       await load();
@@ -150,6 +268,88 @@ export default function ButcePage() {
 
   const revizyonVar = !data.is_template;
 
+  // Kalem ekleme formu: ana grup altında ya da bir üst kalemin altında açılır.
+  function ekleFormu(ustKod: string, grup: string) {
+    if (!canEdit || !ekle || ekle.grup !== grup || ekle.ust !== ustKod) return null;
+    const altMi = ustKod !== "";
+    return (
+      <div className={`grid grid-cols-12 gap-3 items-center px-4 py-2 bg-beton-950/40 ${altMi ? "pl-10" : ""}`}>
+        <input className={`${inputCls.replace("text-right", "text-left")} col-span-5`}
+          placeholder={altMi ? "Alt kalem adı" : "Yeni kalem adı"} autoFocus value={ekle.ad}
+          onChange={(e) => setEkle({ ...ekle, ad: e.target.value })} />
+        {!altMi && (
+          <select className={`${inputCls.replace("text-right", "text-left")} col-span-2`} value={ekle.tur}
+            onChange={(e) => setEkle({ ...ekle, tur: e.target.value as "amount" | "percent" })}>
+            <option value="amount">Tutar (TL)</option>
+            <option value="percent">Oran (%)</option>
+          </select>
+        )}
+        {!altMi && ekle.tur === "percent" && (
+          <div className="col-span-2">
+            <OranInput className={inputCls} value={ekle.oran} onChange={(v) => setEkle({ ...ekle, oran: v })} />
+          </div>
+        )}
+        <div className="col-span-3 flex justify-end gap-2">
+          <button type="button" onClick={alanEkle}
+            className="rounded-md bg-emniyet-600 px-3 py-1.5 text-xs font-medium text-white">Ekle</button>
+          <button type="button" onClick={() => { setEkle(null); setErr(null); }}
+            className="rounded-md border border-beton-700 px-3 py-1.5 text-xs text-beton-300">İptal</button>
+        </div>
+      </div>
+    );
+  }
+
+  function satirGoster(l: Line, altMi: boolean) {
+    const kod = l.line_code;
+    const altlar = draft.filter((c) => c.parent_code === kod);
+    const ustVar = altlar.length > 0;
+    const tutar = hesap.tutar[kod] ?? 0;
+    const girilmedi = !ustVar && l.kind === "amount" && !trToNumber(amounts[kod] ?? "");
+    return (
+      <div className={`grid grid-cols-12 gap-3 items-center px-4 py-2 ${altMi ? "bg-beton-950/40" : ""}`}>
+        <div className={`col-span-4 text-sm text-beton-300 flex items-center gap-2 ${altMi ? "pl-6" : ""}`}>
+          <span className="text-beton-500 text-xs w-12 shrink-0">{kod}</span>
+          {canEdit ? (
+            <input className={inputCls.replace("text-right", "text-left")} value={names[kod] ?? ""}
+              onChange={(e) => setNames({ ...names, [kod]: e.target.value })} />
+          ) : (
+            <span>{names[kod] ?? l.name}</span>
+          )}
+          {girilmedi && <span className="text-[10px] shrink-0 rounded bg-amber-500/15 text-amber-400 px-1.5 py-0.5">girilmedi</span>}
+          {ustVar && <span className="text-[10px] shrink-0 rounded bg-beton-700/50 text-beton-300 px-1.5 py-0.5">{altlar.length} alt kalem</span>}
+        </div>
+        <div className="col-span-3">
+          {l.kind === "percent" ? (
+            <OranInput className={inputCls} value={rates[kod] ?? ""} disabled={!canEdit}
+              onChange={(v) => setRates({ ...rates, [kod]: v })} />
+          ) : ustVar ? (
+            <div className="text-right text-xs text-beton-500 pr-1">alt kalemlerden</div>
+          ) : (
+            <MoneyInput className={inputCls} value={amounts[kod] ?? ""} testId={kod}
+              onChange={(v) => setAmounts({ ...amounts, [kod]: v })} />
+          )}
+        </div>
+        <div className="col-span-2 text-right text-sm text-beton-200">{para(tutar)} TL</div>
+        <input className={`${inputCls.replace("text-right", "text-left")} col-span-2`} placeholder="Not"
+          value={notes[kod] ?? ""} disabled={!canEdit}
+          onChange={(e) => setNotes({ ...notes, [kod]: e.target.value })} />
+        <div className="col-span-1 flex flex-col items-end gap-1 text-xs">
+          {canEdit && (
+            <button type="button" onClick={() => satirSil(kod)} className="text-red-400 hover:underline">Sil</button>
+          )}
+          {canEdit && !altMi && l.kind === "amount" && (
+            <button type="button" onClick={() => setEkle({ grup: l.group_code, ust: kod, ad: "", tur: "amount", oran: "" })}
+              className="text-emniyet-400 hover:underline">+ Alt</button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const dilim = GRUPLAR
+    .map(([kod]) => ({ kod, ad: KISA[kod], value: hesap.grup[kod] ?? 0 }))
+    .filter((d) => d.value > 0);
+
   return (
     <div className="p-6 space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -157,58 +357,46 @@ export default function ButcePage() {
           <h1 className="text-xl font-semibold text-beton-100">Proje Bütçesi</h1>
           <p className="text-sm text-beton-400">
             {data.is_template
-              ? "Henüz bütçe kaydedilmedi. Aşağıdaki şablonu doldurup başlangıç bütçesini kaydedin."
+              ? "Henüz bütçe kaydedilmedi. Şablonu düzenleyin, kalem ekleyip silin, sonra başlangıç bütçesini kaydedin."
               : `Güncel: ${data.revision_no === 0 ? "Başlangıç bütçesi" : `Revizyon ${data.revision_no}`} — ${data.reason || "gerekçe yok"}`}
           </p>
         </div>
         <div className="text-right">
           <div className="text-xs text-beton-400">Teklif genel toplamı (KDV hariç)</div>
           <div className="text-2xl font-semibold text-beton-100" data-testid="grand-total">
-            {para(onizleme.toplam)} TL
+            {para(hesap.toplam)} TL
           </div>
-          <div className="text-xs text-beton-500">Taban (A+B+C+P): {para(onizleme.ara)} TL</div>
+          <div className="text-xs text-beton-500">Taban (A+B+C+P): {para(hesap.ara)} TL</div>
         </div>
       </div>
 
       {GRUPLAR.map(([kod, baslik]) => {
-        const grup = lines.filter((l) => l.group_code === kod);
+        const ustSatirlar = draft.filter((l) => l.group_code === kod && !l.parent_code);
         return (
           <section key={kod} className="rounded-lg border border-beton-800 bg-beton-900">
-            <header className="px-4 py-2 border-b border-beton-800 text-sm font-semibold text-beton-200">{baslik}</header>
+            <header className="flex items-center justify-between gap-4 px-4 py-2 border-b border-beton-800">
+              <span className="text-sm font-semibold text-beton-200">{baslik}</span>
+              <span className="text-sm font-semibold text-beton-100 tabular-nums" data-testid={`grup-toplam-${kod}`}>
+                {para(hesap.grup[kod] ?? 0)} TL
+              </span>
+            </header>
             <div className="divide-y divide-beton-800">
-              {grup.map((l) => {
-                const girilmedi = l.kind === "amount" && !trToNumber(amounts[l.line_code] ?? "");
-                const tutar = l.kind === "amount"
-                  ? trToNumber(amounts[l.line_code] ?? "") || 0
-                  : (onizleme.ara * (parseFloat((rates[l.line_code] ?? "0").replace(",", ".")) || 0)) / 100;
-                return (
-                  <div key={l.line_code} className="grid grid-cols-12 gap-3 items-center px-4 py-2">
-                    <div className="col-span-5 text-sm text-beton-300 flex items-center gap-2">
-                      <span className="text-beton-500 text-xs w-7">{l.line_code}</span>
-                      {kod === "P" && canEdit ? (
-                        <input className={inputCls.replace("text-right", "text-left")} value={names[l.line_code] ?? ""}
-                          onChange={(e) => setNames({ ...names, [l.line_code]: e.target.value })} />
-                      ) : (
-                        <span>{names[l.line_code] ?? l.name}</span>
-                      )}
-                      {girilmedi && <span className="text-[10px] rounded bg-amber-500/15 text-amber-400 px-1.5 py-0.5">girilmedi</span>}
-                    </div>
-                    <div className="col-span-3">
-                      {l.kind === "percent" ? (
-                        <OranInput className={inputCls} value={rates[l.line_code] ?? ""} disabled={!canEdit}
-                          onChange={(v) => setRates({ ...rates, [l.line_code]: v })} />
-                      ) : (
-                        <MoneyInput className={inputCls} value={amounts[l.line_code] ?? ""} testId={l.line_code}
-                          onChange={(v) => setAmounts({ ...amounts, [l.line_code]: v })} />
-                      )}
-                    </div>
-                    <div className="col-span-2 text-right text-sm text-beton-200">{para(tutar)} TL</div>
-                    <input className={`${inputCls.replace("text-right", "text-left")} col-span-2`} placeholder="Not"
-                      value={notes[l.line_code] ?? ""} disabled={!canEdit}
-                      onChange={(e) => setNotes({ ...notes, [l.line_code]: e.target.value })} />
-                  </div>
-                );
-              })}
+              {ustSatirlar.map((l) => (
+                <Fragment key={l.line_code}>
+                  {satirGoster(l, false)}
+                  {draft.filter((c) => c.parent_code === l.line_code).map((c) => (
+                    <Fragment key={c.line_code}>{satirGoster(c, true)}</Fragment>
+                  ))}
+                  {ekleFormu(l.line_code, kod)}
+                </Fragment>
+              ))}
+              {canEdit && !(ekle && ekle.grup === kod && ekle.ust === "") && (
+                <div className="px-4 py-2">
+                  <button type="button" onClick={() => setEkle({ grup: kod, ust: "", ad: "", tur: "amount", oran: "" })}
+                    className="text-xs text-emniyet-400 hover:underline">+ Kalem ekle</button>
+                </div>
+              )}
+              {ekleFormu("", kod)}
             </div>
           </section>
         );
@@ -245,6 +433,42 @@ export default function ButcePage() {
                 <div className="col-span-2 text-right text-beton-400">{new Date(g.created_at).toLocaleDateString("tr-TR")}</div>
               </div>
             ))}
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-lg border border-beton-800 bg-beton-900 p-4 space-y-4">
+        <header className="text-sm font-semibold text-beton-200">Ana grup dağılımı</header>
+        {dilim.length === 0 ? (
+          <p className="text-sm text-beton-400">Dağılımı görmek için kalem tutarı girin.</p>
+        ) : (
+          <div className="grid gap-6 md:grid-cols-2 items-center">
+            <div className="h-72" data-testid="grup-pasta">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie data={dilim} dataKey="value" nameKey="ad" innerRadius={70} outerRadius={110}
+                    paddingAngle={2} stroke="none">
+                    {dilim.map((d) => <Cell key={d.kod} fill={RENK[d.kod]} />)}
+                  </Pie>
+                  <Tooltip
+                    formatter={(v) => `${para(Number(v))} TL`}
+                    contentStyle={{ background: "#1a1a1a", border: "1px solid #333", fontSize: 12 }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+            <ul className="space-y-2">
+              {dilim.map((d) => (
+                <li key={d.kod} className="flex items-center gap-3 text-sm">
+                  <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: RENK[d.kod] }} />
+                  <span className="flex-1 text-beton-300">{d.kod} · {d.ad}</span>
+                  <span className="w-16 text-right text-beton-400 tabular-nums">
+                    %{hesap.toplam > 0 ? ((d.value / hesap.toplam) * 100).toFixed(1).replace(".", ",") : "0"}
+                  </span>
+                  <span className="w-36 text-right text-beton-100 tabular-nums">{para(d.value)} TL</span>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
       </section>

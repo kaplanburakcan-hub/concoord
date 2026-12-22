@@ -4,14 +4,17 @@ import "math"
 
 // Line — bütçe satırı. Kind "percent" ise tutar, taban (ara toplam) üzerinden
 // RatePct ile sunucuda hesaplanır. Kind "amount" ise tutar doğrudan girilir.
+// ParentCode doluysa satır bir üst kalemin alt kalemidir; üst kalemin tutarı
+// alt kalemlerin toplamıdır ve alt kalemler genel toplamda ayrıca sayılmaz.
 type Line struct {
-	GroupCode string   `json:"group_code"`
-	LineCode  string   `json:"line_code"`
-	Name      string   `json:"name"`
-	Kind      string   `json:"kind"`
-	RatePct   *float64 `json:"rate_pct"`
-	Amount    float64  `json:"amount"`
-	Note      string   `json:"note"`
+	GroupCode  string   `json:"group_code"`
+	LineCode   string   `json:"line_code"`
+	ParentCode string   `json:"parent_code"`
+	Name       string   `json:"name"`
+	Kind       string   `json:"kind"`
+	RatePct    *float64 `json:"rate_pct"`
+	Amount     float64  `json:"amount"`
+	Note       string   `json:"note"`
 }
 
 // Summary — PMP grup toplamları.
@@ -30,12 +33,30 @@ type Summary struct {
 
 func round2(v float64) float64 { return math.Round(v*100) / 100 }
 
-// Compute — taban (A+B+C+P) toplanır, yüzde kalemleri bu tabandan hesaplanır
-// (yerinde günceller), ardından grup toplamları döner. Genel toplam P'yi
-// tabana bir kez dahil eder: ara(A+B+C+P) + D + E + F + G.
+// Compute — önce üst kalemlerin tutarı alt kalemlerden toplanır. Ardından yalnızca
+// üst düzey satırlar sayılır: taban (A+B+C+P) toplanır, yüzde kalemleri bu tabandan
+// hesaplanır (yerinde günceller), grup toplamları döner. Genel toplam P'yi tabana
+// bir kez dahil eder: ara(A+B+C+P) + D + E + F + G.
 func Compute(lines []Line) Summary {
+	subTotal := map[string]float64{}
+	hasChild := map[string]bool{}
+	for _, l := range lines {
+		if l.ParentCode != "" {
+			subTotal[l.ParentCode] += l.Amount
+			hasChild[l.ParentCode] = true
+		}
+	}
+	for i := range lines {
+		if hasChild[lines[i].LineCode] {
+			lines[i].Amount = round2(subTotal[lines[i].LineCode])
+		}
+	}
+
 	var s Summary
 	for _, l := range lines {
+		if l.ParentCode != "" {
+			continue
+		}
 		switch l.GroupCode {
 		case "A":
 			s.Direct += l.Amount
@@ -49,6 +70,9 @@ func Compute(lines []Line) Summary {
 	}
 	s.AraToplam = s.Direct + s.Indirect + s.Central + s.Provisional
 	for i := range lines {
+		if lines[i].ParentCode != "" {
+			continue
+		}
 		if lines[i].Kind == "percent" {
 			rate := 0.0
 			if lines[i].RatePct != nil {
