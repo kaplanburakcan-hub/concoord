@@ -79,7 +79,8 @@ function apiToPaydas(s: ApiStakeholder): Paydas {
 function paydasToApiBody(p: Omit<Paydas, "id">) {
   return {
     kategori_id: p.kategoriId,
-    alt_kirilim_id: p.altKirilimId?.trim() || null,
+    // Alt kırılım yalnızca kişi kayıtlarında geçerli; firma kayıtları alt kırılımsızdır.
+    alt_kirilim_id: p.tip === "kisi" ? (p.altKirilimId?.trim() || null) : null,
     tip: p.tip,
     ad: p.ad?.trim() || "",
     soyad: p.soyad?.trim() || null,
@@ -701,7 +702,7 @@ export default function ProjePaydaslariPage() {
             </div>
 
             {/* Alt Kırılım — statik kategoriler */}
-            {secilenKat?.altKirilimlar && (
+            {secilenKat?.altKirilimlar && form.tip === "kisi" && (
               <div>
                 <label className="block text-xs text-beton-400 mb-1">Alt Kırılım</label>
                 <select
@@ -741,7 +742,7 @@ export default function ProjePaydaslariPage() {
               {(["kisi", "firma"] as const).map((t) => (
                 <button
                   key={t}
-                  onClick={() => setForm({ ...form, tip: t })}
+                  onClick={() => setForm({ ...form, tip: t, altKirilimId: t === "firma" ? "" : form.altKirilimId })}
                   className={`flex-1 rounded-md border py-2 text-sm font-medium transition ${
                     form.tip === t
                       ? "border-emniyet-500 bg-emniyet-500/10 text-emniyet-500"

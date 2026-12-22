@@ -136,6 +136,16 @@ func validate(req upsertReq) map[string]string {
 	return f
 }
 
+// altKirilimFor — alt kırılım yalnızca kişi kayıtlarında tutulur. Firma kaydı
+// (tip="firma") hiçbir alt kırılıma bağlanamaz; aksi halde firma proje yönetimi
+// gibi görünür.
+func altKirilimFor(req upsertReq) *string {
+	if req.Tip == "firma" {
+		return nil
+	}
+	return normalize(req.AltKirilimID)
+}
+
 func normalize(s *string) *string {
 	if s == nil {
 		return nil
@@ -170,7 +180,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 			(project_id, kategori_id, alt_kirilim_id, tip, ad, soyad, unvan, firma_adi, telefon, email, notlar, created_by)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
 		RETURNING `+cols,
-		pid, strings.TrimSpace(req.KategoriID), normalize(req.AltKirilimID), req.Tip, strings.TrimSpace(req.Ad),
+		pid, strings.TrimSpace(req.KategoriID), altKirilimFor(req), req.Tip, strings.TrimSpace(req.Ad),
 		normalize(req.Soyad), normalize(req.Unvan), normalize(req.FirmaAdi), normalize(req.Telefon),
 		normalize(req.Email), normalize(req.Notlar), uid), &s)
 	if err != nil {
@@ -280,7 +290,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 			firma_adi=$9, telefon=$10, email=$11, notlar=$12, row_version=row_version+1
 		WHERE id=$1 AND project_id=$2
 		RETURNING `+cols,
-		sid, pid, strings.TrimSpace(req.KategoriID), normalize(req.AltKirilimID), req.Tip, strings.TrimSpace(req.Ad),
+		sid, pid, strings.TrimSpace(req.KategoriID), altKirilimFor(req), req.Tip, strings.TrimSpace(req.Ad),
 		normalize(req.Soyad), normalize(req.Unvan), normalize(req.FirmaAdi), normalize(req.Telefon),
 		normalize(req.Email), normalize(req.Notlar)), &s)
 	if err != nil {
