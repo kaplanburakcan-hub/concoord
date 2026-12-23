@@ -209,9 +209,14 @@ func optInt(s string) (*int, bool, bool) {
 	return &v, whole, true
 }
 
-// ParseLinks — "FBA BB+2, [PDA1 BB]" → bağlantılar ve sorunlar. Hatalı bir
-// parça atlanır ama diğerleri okunmaya devam eder.
+// ParseLinks — "FBA BB+2, [PDA1 BB]" → bağlantılar ve sorunlar. Metin gecikme
+// ("söküm") sayıya çevrilmediği için sorun olarak raporlanır.
 func ParseLinks(raw string) ([]Link, []string) {
+	return parseLinks(raw, nil)
+}
+
+// parseLinks — sokumGun verilirse "söküm" metin gecikmesi bu gün sayısı olur.
+func parseLinks(raw string, sokumGun *int) ([]Link, []string) {
 	var links []Link
 	var problems []string
 	raw = strings.ReplaceAll(raw, "\n", ",")
@@ -246,6 +251,8 @@ func ParseLinks(raw string) ([]Link, []string) {
 			}
 			v := float64(sign) * pct
 			lagPct = &v
+		} else if strings.EqualFold(m[4], "söküm") && sokumGun != nil {
+			lag = sign * *sokumGun
 		} else if m[4] != "" {
 			n, err := strconv.Atoi(m[4])
 			if err != nil {
@@ -259,9 +266,23 @@ func ParseLinks(raw string) ([]Link, []string) {
 	return links, problems
 }
 
+// Options — içe aktarma seçenekleri.
+type Options struct {
+	// SokumGun — "söküm" metin gecikmesinin gün sayısı (R4: döşeme dökümü → iskele sökümü).
+	SokumGun *int
+	// YerTeslimi — "YYYY-AA-GG". Verilirse planlanan tarihler gün indeksine göre
+	// bu tarihten hesaplanır (gün 1 = yer teslimini izleyen gün).
+	YerTeslimi *string
+}
+
 // Parse — açılmış bir sayfanın satırlarını iş programı taslağına çevirir.
 // Başlık bulunamazsa hata döner; diğer sorunlar Plan.Issues içinde raporlanır.
 func Parse(rows tabular.Rows) (*Plan, error) {
+	return ParseWithOptions(rows, Options{})
+}
+
+// ParseWithOptions — Parse ile aynı, ek seçeneklerle.
+func ParseWithOptions(rows tabular.Rows, opts Options) (*Plan, error) {
 	hdr, cols, err := findHeader(rows)
 	if err != nil {
 		return nil, err
@@ -349,20 +370,20 @@ func Parse(rows tabular.Rows) (*Plan, error) {
 			}
 		}
 
-		links, problems := ParseLinks(cellAt(cells, cols["oncul"]))
+		links, problems := parseLinks(cellAt(cells, cols["oncul"]), opts.SokumGun)
 		a.Links = links
 		for _, p := range problems {
 			plan.Issues = append(plan.Issues, Issue{Code: code, Level: LevelError, Message: p})
 		}
-		for _, l := range links {
-			if l.LagPct != nil {
-				plan.Issues = append(plan.Issues, Issue{Code: code, Level: LevelWarning,
-					Message: fmt.Sprintf("yüzde gecikme (%s): öncül süresinin %%%g'i olarak hesaplanacak", l.Raw, *l.LagPct)})
-			}
-		}
 		plan.Activities = append(plan.Activities, a)
 	}
 
+	resolvePercentLags(plan)
+	if opts.YerTeslimi != nil {
+		if err := shiftDates(plan, *opts.YerTeslimi); err != nil {
+			return nil, err
+		}
+	}
 	plan.Issues = append(plan.Issues, validateLinks(plan)...)
 	plan.Summary = summarize(plan, len(phases))
 	return plan, nil
@@ -516,4 +537,54 @@ func ReadRows(filename string, data []byte) (tabular.Rows, error) {
 		}
 	}
 	return tabular.Read(filename, data)
+}
+
+// resolvePercentLags — "BaBa+%35" gibi yüzde gecikmeleri öncülün planlanan süresinin
+// yüzdesiyle gün sayısına çevirir (yuvarlama: en yakın tam gün). Öncülün süresi
+// yoksa yüzde çevrilemez ve hata olur.
+func resolvePercentLags(plan *Plan) {
+	dur := map[string]*int{}
+	for _, a := range plan.Activities {
+		dur[a.Code] = a.DurationDays
+	}
+	for ai := range plan.Activities {
+		a := &plan.Activities[ai]
+		for li := range a.Links {
+			l := &a.Links[li]
+			if l.LagPct == nil {
+				continue
+			}
+			pd := dur[l.Pred]
+			if pd == nil {
+				plan.Issues = append(plan.Issues, Issue{Code: a.Code, Level: LevelError,
+					Message: fmt.Sprintf("yüzde gecikme (%s) için öncül süresi yok", l.Raw)})
+				continue
+			}
+			days := int(math.Round(*l.LagPct / 100 * float64(*pd)))
+			plan.Issues = append(plan.Issues, Issue{Code: a.Code, Level: LevelWarning,
+				Message: fmt.Sprintf("yüzde gecikme (%s): öncül süresi %d gün → %d gün", l.Raw, *pd, days)})
+			l.Lag = days
+			l.LagPct = nil
+		}
+	}
+}
+
+// shiftDates — planlanan tarihleri yer teslimi tarihine göre yeniden hesaplar.
+// Gün indeksi kaynağı olmayan faaliyetlerin tarihi boşaltılır (yer tutucu tarih kalmasın).
+func shiftDates(plan *Plan, yerTeslimi string) error {
+	base, err := time.Parse("2006-01-02", yerTeslimi)
+	if err != nil {
+		return fmt.Errorf("yer teslimi tarihi geçersiz (YYYY-AA-GG bekleniyor): %s", yerTeslimi)
+	}
+	for i := range plan.Activities {
+		a := &plan.Activities[i]
+		a.PlannedStart, a.PlannedFinish = "", ""
+		if a.StartDay != nil {
+			a.PlannedStart = base.AddDate(0, 0, *a.StartDay).Format("2006-01-02")
+		}
+		if a.FinishDay != nil {
+			a.PlannedFinish = base.AddDate(0, 0, *a.FinishDay).Format("2006-01-02")
+		}
+	}
+	return nil
 }

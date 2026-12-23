@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -18,9 +17,6 @@ import (
 // Müşteri verisi depoda tutulmaz. Çalıştırmak için:
 //
 //	TEST_DATABASE_URL=... IPKS_R4_XLSX=<dosya> go test ./internal/schedule -run R4 -v
-//
-// Dört 'söküm' metin gecikmesi henüz sayıya çevrilmediği için hata listesinden
-// çıkarılır; bu, kararlaştırıldığında kaldırılmalıdır.
 func TestApplyImportR4File(t *testing.T) {
 	url, path := os.Getenv("TEST_DATABASE_URL"), os.Getenv("IPKS_R4_XLSX")
 	if url == "" || path == "" {
@@ -41,28 +37,15 @@ func TestApplyImportR4File(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := importer.Parse(rows)
+	// R4 kararları: söküm = 21 gün; tarihler yer teslimi (2027-01-04) üzerinden.
+	sokum, yer := 21, "2027-01-04"
+	plan, err := importer.ParseWithOptions(rows, importer.Options{SokumGun: &sokum, YerTeslimi: &yer})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var kept []importer.Issue
-	for _, i := range plan.Issues {
-		if i.Level == importer.LevelError && strings.Contains(i.Message, "söküm") {
-			continue
-		}
-		kept = append(kept, i)
+	if plan.Summary.Errors != 0 {
+		t.Fatalf("R4 kararlarıyla kayda engel hata kalmamalı: %+v", plan.Issues)
 	}
-	plan.Issues = kept
-	remaining := 0
-	for _, i := range kept {
-		if i.Level == importer.LevelError {
-			remaining++
-		}
-	}
-	if remaining != 0 {
-		t.Fatalf("söküm dışında kayda engel hata kalmamalı: %d → %+v", remaining, kept)
-	}
-	plan.Summary.Errors = remaining
 
 	var userID, projectID uuid.UUID
 	s := uuid.NewString()[:8]

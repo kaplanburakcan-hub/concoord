@@ -4,7 +4,7 @@ import "frappe-gantt/dist/frappe-gantt.css";
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
 } from "recharts";
-import { api } from "../../api/client";
+import { api, apiUpload } from "../../api/client";
 import { useProjects } from "../ProjectContext";
 import { useAuth } from "../../auth/AuthContext";
 
@@ -59,6 +59,7 @@ export default function IsProgramiPage() {
   const [surveyPlan, setSurveyPlan] = useState<SurveyPlanCategory[] | null>(null);
   const [surveyErr, setSurveyErr] = useState<string | null>(null);
   const [surveyBusy, setSurveyBusy] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
 
   useEffect(() => {
     load();
@@ -187,6 +188,14 @@ export default function IsProgramiPage() {
               Keşiften Otomatik Oluştur
             </button>
           )}
+          {canEdit && items.length === 0 && (
+            <button
+              onClick={() => setImportOpen(true)}
+              className="rounded-md border border-emniyet-500/50 text-emniyet-400 hover:bg-emniyet-500/10 px-3 py-1.5 text-xs font-semibold transition"
+            >
+              Excel'den İçe Aktar
+            </button>
+          )}
           {canEdit && (
             <button
               onClick={() => { setNewItemParent(null); setEditingItem("new"); }}
@@ -280,6 +289,13 @@ export default function IsProgramiPage() {
           categories={surveyPlan} busy={surveyBusy}
           onClose={() => setSurveyPlan(null)}
           onConfirm={confirmSurveyGenerate}
+        />
+      )}
+      {importOpen && (
+        <ExcelImportModal
+          projectId={current.id}
+          onClose={() => setImportOpen(false)}
+          onApplied={() => { setImportOpen(false); load(); }}
         />
       )}
     </div>
@@ -901,6 +917,163 @@ function DependencyPanel({ projectId, items, deps, onChanged }: { projectId: str
             <button onClick={() => remove(d)} className="ml-auto text-red-400 hover:text-red-300">Sil</button>
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Excel'den iş programı içe aktarma (R4 biçimi): önizleme → kayıt
+// ---------------------------------------------------------------------------
+
+type ImportIssue = { code?: string; level: "error" | "warning"; message: string };
+type ImportSummary = {
+  activities: number; phases: number; logic_links: number; resource_links: number;
+  project_finish_day: number; project_finish?: string; errors: number; warnings: number;
+};
+type ImportPreview = { plan: { issues: ImportIssue[]; summary: ImportSummary }; can_apply: boolean };
+type ImportResult = { phases: number; activities: number; logic_links: number; resource_links: number };
+
+function ExcelImportModal({ projectId, onClose, onApplied }: {
+  projectId: string; onClose: () => void; onApplied: () => void;
+}) {
+  const [file, setFile] = useState<File | null>(null);
+  const [sokum, setSokum] = useState("");
+  const [yer, setYer] = useState("");
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  function buildForm(): FormData {
+    const fd = new FormData();
+    fd.append("file", file as File);
+    if (sokum.trim()) fd.append("sokum_gun", sokum.trim());
+    if (yer) fd.append("yer_teslimi", yer);
+    return fd;
+  }
+
+  function resetPreview() {
+    setPreview(null);
+    setErr(null);
+  }
+
+  async function runPreview() {
+    if (!file) return;
+    setBusy(true);
+    setErr(null);
+    setPreview(null);
+    try {
+      setPreview(await apiUpload<ImportPreview>(`/projects/${projectId}/schedule/import/preview`, buildForm()));
+    } catch (e: any) {
+      setErr(e?.api?.message || "Dosya çözümlenemedi.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runApply() {
+    if (!file) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await apiUpload<ImportResult>(`/projects/${projectId}/schedule/import/apply`, buildForm());
+      onApplied();
+    } catch (e: any) {
+      setErr(e?.api?.message || "Kaydedilemedi.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const s = preview?.plan.summary;
+  const issues = preview?.plan.issues ?? [];
+  const canSave = !!preview?.can_apply && !!yer && !busy;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="w-full max-w-xl rounded-xl border border-beton-700 bg-beton-900 p-5 max-h-[85vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <h2 className="font-display text-lg font-bold text-beton-100">Excel'den İş Programı İçe Aktar</h2>
+        <p className="mt-1 text-xs text-beton-400">
+          "İş Programı" sayfalı dosya (R4 biçimi). Önce önizleme yapılır; hata yoksa ve yer teslimi tarihi girilmişse kaydedilir.
+          Kayıt yalnızca iş programı boşken yapılabilir.
+        </p>
+
+        <div className="mt-4 space-y-3">
+          <label className="block text-xs text-beton-300">
+            Dosya (.xlsx veya .csv)
+            <input
+              type="file" accept=".xlsx,.csv"
+              onChange={(e) => { setFile(e.target.files?.[0] ?? null); resetPreview(); }}
+              className="mt-1 block w-full text-xs text-beton-300"
+            />
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block text-xs text-beton-300">
+              Söküm gecikmesi (gün)
+              <input
+                type="number" min={0} max={3650} value={sokum}
+                onChange={(e) => { setSokum(e.target.value); resetPreview(); }}
+                placeholder="ör. 21"
+                className="mt-1 w-full rounded-md bg-beton-950 border border-beton-700 px-2 py-1.5 text-sm text-beton-100"
+              />
+            </label>
+            <label className="block text-xs text-beton-300">
+              Yer teslimi tarihi (kayıt için zorunlu)
+              <input
+                type="date" value={yer}
+                onChange={(e) => { setYer(e.target.value); resetPreview(); }}
+                className="mt-1 w-full rounded-md bg-beton-950 border border-beton-700 px-2 py-1.5 text-sm text-beton-100"
+              />
+            </label>
+          </div>
+          <div>
+            <button
+              onClick={runPreview} disabled={!file || busy}
+              className="rounded-md border border-beton-700 text-beton-200 hover:bg-beton-800 disabled:opacity-60 px-3 py-1.5 text-xs font-semibold transition"
+            >
+              {busy && !preview ? "Çözümleniyor…" : "Önizle"}
+            </button>
+          </div>
+        </div>
+
+        {err && <p className="mt-3 text-xs text-red-400">{err}</p>}
+
+        {s && (
+          <div className="mt-4 rounded-lg border border-beton-800 p-3 text-xs text-beton-300 space-y-2">
+            <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+              <span>Faaliyet: <span className="font-mono">{s.activities}</span></span>
+              <span>Faz: <span className="font-mono">{s.phases}</span></span>
+              <span>Mantık bağlantısı: <span className="font-mono">{s.logic_links}</span></span>
+              <span>Kaynak sırası: <span className="font-mono">{s.resource_links}</span></span>
+              <span>Bitiş günü: <span className="font-mono">{s.project_finish_day}</span></span>
+              <span>Hata / uyarı: <span className="font-mono">{s.errors} / {s.warnings}</span></span>
+            </div>
+            {issues.length > 0 && (
+              <ul className="mt-2 max-h-56 overflow-y-auto space-y-1">
+                {issues.slice(0, 60).map((i, idx) => (
+                  <li key={idx} className={i.level === "error" ? "text-red-400" : "text-amber-400"}>
+                    {i.code ? <span className="font-mono">{i.code}: </span> : null}{i.message}
+                  </li>
+                ))}
+                {issues.length > 60 && <li className="text-beton-500">… ve {issues.length - 60} sorun daha</li>}
+              </ul>
+            )}
+            {!preview?.can_apply && <p className="text-red-400">Kayıt için önce hataların giderilmesi gerekir.</p>}
+            {preview?.can_apply && !yer && <p className="text-amber-400">Kayıt için yer teslimi tarihi girin.</p>}
+          </div>
+        )}
+
+        <div className="mt-5 flex justify-end gap-2">
+          <button onClick={onClose} className="rounded-md border border-beton-700 text-beton-300 hover:bg-beton-800 px-3 py-1.5 text-sm transition">
+            Vazgeç
+          </button>
+          <button
+            onClick={runApply} disabled={!canSave}
+            className="rounded-md bg-emniyet-500 hover:bg-emniyet-600 disabled:opacity-60 text-white-solid font-semibold px-3 py-1.5 text-sm transition"
+          >
+            {busy && preview ? "Kaydediliyor…" : "Kaydet"}
+          </button>
+        </div>
       </div>
     </div>
   );

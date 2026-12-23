@@ -232,7 +232,14 @@ func (h *Handler) DeleteDependencyHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.DeleteDependency(r.Context(), uid, predID, succID); err != nil {
+	depType := r.URL.Query().Get("dep_type")
+	switch depType {
+	case "", "FS", "SS", "FF", "SF":
+	default:
+		httpx.ValidationFailed(w, r, map[string]string{"dep_type": "FS, SS, FF veya SF olmalı"})
+		return
+	}
+	if err := h.DeleteDependency(r.Context(), uid, predID, succID, depType); err != nil {
 		writeErr(w, r, err)
 		return
 	}

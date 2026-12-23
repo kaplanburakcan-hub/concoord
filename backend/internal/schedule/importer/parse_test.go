@@ -225,3 +225,57 @@ func TestDifferentTypesSamePairAllowed(t *testing.T) {
 		t.Fatalf("SS ve FF birlikte kabul edilmeli: %+v %+v", plan.Summary, plan.Issues)
 	}
 }
+
+// Söküm metin gecikmesi seçenekle gün sayısına çevrilir; seçenek yoksa hata kalır.
+func TestSokumLagUsesOption(t *testing.T) {
+	links, problems := parseLinks("SBA BB+söküm", nil)
+	if len(problems) != 1 {
+		t.Fatalf("seçenek yokken söküm hata olmalı: %v", problems)
+	}
+	gun := 21
+	links, problems = parseLinks("SBA BB+söküm", &gun)
+	if len(problems) != 0 || len(links) != 1 || links[0].Lag != 21 || links[0].DepType != "FS" {
+		t.Fatalf("söküm 21 gün FS olmalı: %+v %v", links, problems)
+	}
+}
+
+// Yüzde gecikme öncülün süresinin yüzdesi olarak güne çevrilir (en yakın tam gün).
+func TestPercentLagConvertedToDays(t *testing.T) {
+	rows := tabular.Rows{
+		testHeader,
+		row("A1", "Öncül", "", "", "", "", "1", "10", "1", "10", "", "", "", "", "", ""),
+		row("B1", "Ardıl", "", "", "", "", "1", "5", "11", "15", "", "", "A1 BaBa+%35", "", "", ""),
+	}
+	plan, err := Parse(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := plan.Activities[1].Links[0]
+	if l.Lag != 4 || l.LagPct != nil {
+		t.Fatalf("%%35 × 10 gün = 4 gün olmalı (3.5 → 4): %+v", l)
+	}
+	if plan.Summary.Errors != 0 {
+		t.Fatalf("çevrilebilir yüzde hata olmamalı: %+v", plan.Issues)
+	}
+}
+
+// Yer teslimi verilince tarihler gün indeksinden hesaplanır (gün 1 = ertesi gün).
+func TestShiftDatesFromYerTeslimi(t *testing.T) {
+	rows := tabular.Rows{
+		testHeader,
+		row("H1", "Mobilizasyon", "", "", "", "", "10", "8", "1", "8", "46392", "46399", "", "", "", ""),
+	}
+	yer := "2027-01-04"
+	plan, err := ParseWithOptions(rows, Options{YerTeslimi: &yer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := plan.Activities[0]
+	if a.PlannedStart != "2027-01-05" || a.PlannedFinish != "2027-01-12" {
+		t.Fatalf("tarihler yer teslimine göre olmalı: %s – %s", a.PlannedStart, a.PlannedFinish)
+	}
+	bad := "04.01.2027"
+	if _, err := ParseWithOptions(rows, Options{YerTeslimi: &bad}); err == nil {
+		t.Fatal("geçersiz yer teslimi hata dönmeli")
+	}
+}

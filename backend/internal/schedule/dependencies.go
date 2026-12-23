@@ -94,7 +94,7 @@ func (h *Handler) loadEdges(ctx context.Context, projectID uuid.UUID) ([]Edge, e
 // bağımlılık yönetim arayüzü için gerekli).
 func (h *Handler) ListDependencies(ctx context.Context, projectID uuid.UUID) ([]DependencyDTO, error) {
 	rows, err := h.pool.Query(ctx, `
-		SELECT sd.predecessor_id, sd.successor_id, sd.dep_type, sd.lag_days
+		SELECT sd.predecessor_id, sd.successor_id, sd.dep_type, sd.lag_days, sd.link_kind
 		FROM schedule_dependencies sd
 		JOIN schedule_items si ON si.id = sd.predecessor_id
 		WHERE si.project_id = $1`, projectID)
@@ -105,7 +105,7 @@ func (h *Handler) ListDependencies(ctx context.Context, projectID uuid.UUID) ([]
 	out := []DependencyDTO{}
 	for rows.Next() {
 		var d DependencyDTO
-		if err := rows.Scan(&d.PredecessorID, &d.SuccessorID, &d.DepType, &d.LagDays); err != nil {
+		if err := rows.Scan(&d.PredecessorID, &d.SuccessorID, &d.DepType, &d.LagDays, &d.LinkKind); err != nil {
 			return nil, err
 		}
 		out = append(out, d)
@@ -118,6 +118,7 @@ type DependencyDTO struct {
 	SuccessorID   uuid.UUID `json:"successor_id"`
 	DepType       string    `json:"dep_type"`
 	LagDays       int       `json:"lag_days"`
+	LinkKind      string    `json:"link_kind"` // logic | resource
 }
 
 // CreateDependency — yeni bir bağımlılık kenarı ekler. Eklemeden önce
@@ -184,9 +185,13 @@ func (h *Handler) CreateDependency(ctx context.Context, projectID, actorID uuid.
 	return &d, nil
 }
 
-func (h *Handler) DeleteDependency(ctx context.Context, actorID, predID, succID uuid.UUID) error {
+// DeleteDependency — depType boşsa çiftin tüm bağlantı türleri silinir; doluysa
+// yalnızca o tür (SS ve FF aynı çiftte birlikte olabildiği için).
+func (h *Handler) DeleteDependency(ctx context.Context, actorID, predID, succID uuid.UUID, depType string) error {
 	tag, err := h.pool.Exec(ctx,
-		`DELETE FROM schedule_dependencies WHERE predecessor_id=$1 AND successor_id=$2`, predID, succID)
+		`DELETE FROM schedule_dependencies
+		 WHERE predecessor_id=$1 AND successor_id=$2 AND ($3 = '' OR dep_type = $3)`,
+		predID, succID, depType)
 	if err != nil {
 		return err
 	}
@@ -197,7 +202,7 @@ func (h *Handler) DeleteDependency(ctx context.Context, actorID, predID, succID 
 	h.rec.Record(ctx, audit.Entry{
 		ActorID: actorID.String(), Entity: "schedule_dependencies",
 		EntityID: predID.String(), Action: audit.ActionDelete,
-		After: map[string]any{"successor_id": succID}, IP: meta.IP, ReqID: meta.ReqID,
+		After: map[string]any{"successor_id": succID, "dep_type": depType}, IP: meta.IP, ReqID: meta.ReqID,
 	})
 	return nil
 }
