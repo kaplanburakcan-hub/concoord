@@ -48,6 +48,8 @@ type Link struct {
 	LagPct  *float64 `json:"lag_percent,omitempty"` // öncül süresinin yüzdesi (ör. %35); lag_days yerine hesaplanır
 	Kind    string   `json:"kind"`                  // logic | resource
 	Raw     string   `json:"raw"`
+	// Redundant — aynı çiftte mantık bağlantısıyla aynı olan kaynak bağlantısı; kaydedilmez.
+	Redundant bool `json:"redundant,omitempty"`
 }
 
 type Activity struct {
@@ -381,17 +383,58 @@ func validateLinks(plan *Plan) []Issue {
 	for _, a := range plan.Activities {
 		known[a.Code] = true
 	}
-	indeg := map[string]int{}
-	succ := map[string][]string{}
-	for _, a := range plan.Activities {
-		indeg[a.Code] += 0
-		for _, l := range a.Links {
+	// 1. geçiş: aynı (öncül, ardıl, bağlantı türü) yalnızca bir kez saklanabilir.
+	// Mantık + kaynak sırası aynıysa kaynak bağlantısı gereksizdir (atlanır).
+	// Aynı türde iki mantık (ya da iki kaynak) bağlantısı belirsizdir: hata.
+	// SS ve FF gibi farklı türler aynı çift için birlikte geçerlidir.
+	type seenLink struct {
+		act, idx int
+		kind     string
+	}
+	seen := map[string]seenLink{}
+	for ai := range plan.Activities {
+		a := &plan.Activities[ai]
+		for li := range a.Links {
+			l := &a.Links[li]
 			if !known[l.Pred] {
 				out = append(out, Issue{Code: a.Code, Level: LevelError, Message: fmt.Sprintf("öncül kodu bulunamadı: %s", l.Pred)})
 				continue
 			}
 			if l.Pred == a.Code {
 				out = append(out, Issue{Code: a.Code, Level: LevelError, Message: "faaliyet kendisine bağlı olamaz"})
+				continue
+			}
+			key := l.Pred + "→" + a.Code + "/" + l.DepType
+			prev, dup := seen[key]
+			if !dup {
+				seen[key] = seenLink{ai, li, l.Kind}
+				continue
+			}
+			switch {
+			case prev.kind == KindLogic && l.Kind == KindResource:
+				l.Redundant = true
+				out = append(out, Issue{Code: a.Code, Level: LevelWarning,
+					Message: fmt.Sprintf("kaynak sırası bağlantısı (%s) mantık bağlantısıyla aynı; atlanır", l.Raw)})
+			case prev.kind == KindResource && l.Kind == KindLogic:
+				p := &plan.Activities[prev.act].Links[prev.idx]
+				p.Redundant = true
+				out = append(out, Issue{Code: a.Code, Level: LevelWarning,
+					Message: fmt.Sprintf("kaynak sırası bağlantısı (%s) mantık bağlantısıyla aynı; atlanır", p.Raw)})
+				seen[key] = seenLink{ai, li, l.Kind}
+			default:
+				out = append(out, Issue{Code: a.Code, Level: LevelError,
+					Message: fmt.Sprintf("öncül %s için aynı türde birden fazla bağlantı var (%s)", l.Pred, l.DepType)})
+			}
+		}
+	}
+
+	// 2. geçiş: döngü kontrolü için yalnızca kaydedilecek bağlantılar.
+	indeg := map[string]int{}
+	succ := map[string][]string{}
+	for _, a := range plan.Activities {
+		indeg[a.Code] += 0
+		for _, l := range a.Links {
+			if l.Redundant || !known[l.Pred] || l.Pred == a.Code {
 				continue
 			}
 			indeg[a.Code]++
@@ -438,6 +481,9 @@ func summarize(plan *Plan, phases int) Summary {
 	s := Summary{Activities: len(plan.Activities), Phases: phases}
 	for _, a := range plan.Activities {
 		for _, l := range a.Links {
+			if l.Redundant {
+				continue
+			}
 			if l.Kind == KindResource {
 				s.ResourceLinks++
 			} else {

@@ -171,3 +171,57 @@ func TestParseRealR4File(t *testing.T) {
 		t.Logf("[%s] %s: %s", i.Level, i.Code, i.Message)
 	}
 }
+
+// Aynı çift ve tür için kaynak sırası mantıkla aynıysa atlanır; uyarı üretir, hata değil.
+func TestRedundantResourceLinkIsSkippedNotError(t *testing.T) {
+	rows := tabular.Rows{
+		testHeader,
+		row("A1", "Birinci", "", "", "", "", "1", "2", "1", "2", "", "", "", "", "", ""),
+		row("B1", "İkinci", "", "", "", "", "1", "2", "3", "4", "", "", "A1 BB, [A1 BB]", "", "", ""),
+	}
+	plan, err := Parse(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Summary.Errors != 0 {
+		t.Fatalf("mükerrer kaynak bağlantısı hata olmamalı: %+v", plan.Issues)
+	}
+	if plan.Summary.LogicLinks != 1 || plan.Summary.ResourceLinks != 0 {
+		t.Fatalf("yalnızca mantık bağlantısı sayılmalı: %+v", plan.Summary)
+	}
+	if plan.Summary.Warnings != 1 {
+		t.Fatalf("atlanan bağlantı için bir uyarı beklenir: %+v", plan.Issues)
+	}
+}
+
+// Aynı çift ve aynı türde iki mantık bağlantısı belirsizdir: hata.
+func TestSameTypeLogicTwiceIsError(t *testing.T) {
+	rows := tabular.Rows{
+		testHeader,
+		row("A1", "Birinci", "", "", "", "", "1", "2", "1", "2", "", "", "", "", "", ""),
+		row("B1", "İkinci", "", "", "", "", "1", "2", "3", "4", "", "", "A1 BB+1, A1 BB+3", "", "", ""),
+	}
+	plan, err := Parse(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Summary.Errors != 1 {
+		t.Fatalf("aynı türde iki mantık bağlantısı tek hata olmalı: %+v", plan.Issues)
+	}
+}
+
+// SS ve FF aynı çift için birlikte geçerlidir.
+func TestDifferentTypesSamePairAllowed(t *testing.T) {
+	rows := tabular.Rows{
+		testHeader,
+		row("A1", "Birinci", "", "", "", "", "1", "2", "1", "2", "", "", "", "", "", ""),
+		row("B1", "İkinci", "", "", "", "", "1", "2", "1", "2", "", "", "A1 BaBa+%35, A1 BiBi+3", "", "", ""),
+	}
+	plan, err := Parse(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Summary.Errors != 0 || plan.Summary.LogicLinks != 2 {
+		t.Fatalf("SS ve FF birlikte kabul edilmeli: %+v %+v", plan.Summary, plan.Issues)
+	}
+}
