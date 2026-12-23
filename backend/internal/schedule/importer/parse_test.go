@@ -57,7 +57,7 @@ var testHeader = row("Kod", "Faaliyet", "Bölge", "Miktar", "Birim", "Baz verim\
 
 func TestParseSyntheticPlan(t *testing.T) {
 	rows := tabular.Rows{
-		row("ASELSAN – başlık"),
+		row("Proje – başlık"),
 		testHeader,
 		row("1. Hazırlık"),
 		row("H1", "Mobilizasyon", "Genel", "", "", "", "10", "8", "1", "8", "46392", "46399", "", "Genel", "", "H"),
