@@ -860,6 +860,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 
 			pr.With(mw.RequirePermission("schedule.view")).Get("/projects/{projectID}/schedule/survey-preview", scheduleH.SurveyPreviewHTTP)
 			pr.With(mw.RequirePermission("schedule.edit")).Post("/projects/{projectID}/schedule/generate-from-survey", scheduleH.GenerateFromSurveyHTTP)
+			pr.With(mw.RequirePermission("schedule.edit")).Post("/projects/{projectID}/schedule/import/preview", scheduleH.ImportPreviewHTTP)
 		})
 
 		api.NotFound(func(w http.ResponseWriter, req *http.Request) {
