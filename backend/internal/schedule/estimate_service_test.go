@@ -71,7 +71,7 @@ func TestEstimateFromSurveyApplies(t *testing.T) {
 	if len(norms) == 0 || res.Summary.Items != 4 || res.Summary.Matched != 3 || res.Summary.NoDuration != 1 {
 		t.Fatalf("beklenmeyen özet: %+v (norm=%d)", res.Summary, len(norms))
 	}
-	out, err := h.ApplyImport(ctx, projectID, userID, estimatePlan(res))
+	out, err := h.applyPlan(ctx, projectID, userID, estimatePlan(res))
 	if err != nil {
 		t.Fatal(err)
 	}

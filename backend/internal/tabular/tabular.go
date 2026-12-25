@@ -26,12 +26,12 @@ func Read(filename string, data []byte) (Rows, error) {
 	lower := strings.ToLower(filename)
 	switch {
 	case strings.HasSuffix(lower, ".xlsx"):
-		return readXLSX(data, "")
+		return readXLSX(data)
 	case strings.HasSuffix(lower, ".csv"):
 		return readCSV(data)
 	default:
 		if len(data) >= 2 && data[0] == 'P' && data[1] == 'K' {
-			return readXLSX(data, "")
+			return readXLSX(data)
 		}
 		return readCSV(data)
 	}
@@ -86,27 +86,10 @@ type sheet struct {
 	} `xml:"sheetData>row"`
 }
 
-// ReadSheet — .xlsx içinde ada göre (ör. "İş Programı") çalışma sayfasını okur.
-// Sayfa adı bulunamazsa hata döner; birden çok sayfalı çalışma kitaplarında
-// ilk sayfa yerine doğru sayfanın seçilmesini sağlar.
-func ReadSheet(data []byte, name string) (Rows, error) {
-	if strings.TrimSpace(name) == "" {
-		return nil, fmt.Errorf("çalışma sayfası adı boş olamaz")
-	}
-	return readXLSX(data, name)
-}
-
-// readXLSX — name boşsa ilk sayfa (sheet1.xml), doluysa ada göre sayfa okunur.
-func readXLSX(data []byte, name string) (Rows, error) {
+func readXLSX(data []byte) (Rows, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, fmt.Errorf("xlsx (zip) açılamadı: %w", err)
-	}
-	wantPath := "xl/worksheets/sheet1.xml"
-	if name != "" {
-		if wantPath, err = sheetPathByName(zr, name); err != nil {
-			return nil, err
-		}
 	}
 	var shared []string
 	var sheetXML []byte
@@ -132,13 +115,13 @@ func readXLSX(data []byte, name string) (Rows, error) {
 				}
 				shared = append(shared, sb.String())
 			}
-		case sheetXML == nil && f.Name == wantPath:
+		case sheetXML == nil && f.Name == "xl/worksheets/sheet1.xml":
 			if sheetXML, err = readZip(f); err != nil {
 				return nil, err
 			}
 		}
 	}
-	if sheetXML == nil && name == "" {
+	if sheetXML == nil {
 		for _, f := range zr.File {
 			if strings.HasPrefix(f.Name, "xl/worksheets/") && strings.HasSuffix(f.Name, ".xml") {
 				if sheetXML, err = readZip(f); err != nil {
@@ -183,68 +166,6 @@ func readXLSX(data []byte, name string) (Rows, error) {
 		out = append(out, cells)
 	}
 	return out, nil
-}
-
-type wbXML struct {
-	Sheets []struct {
-		Name string `xml:"name,attr"`
-		RID  string `xml:"http://schemas.openxmlformats.org/officeDocument/2006/relationships id,attr"`
-	} `xml:"sheets>sheet"`
-}
-
-type relsXML struct {
-	Rels []struct {
-		ID     string `xml:"Id,attr"`
-		Target string `xml:"Target,attr"`
-	} `xml:"Relationship"`
-}
-
-// sheetPathByName — çalışma kitabındaki sayfa adını zip içi yola çevirir
-// (xl/workbook.xml → xl/_rels/workbook.xml.rels).
-func sheetPathByName(zr *zip.Reader, name string) (string, error) {
-	var wbData, relsData []byte
-	for _, f := range zr.File {
-		var err error
-		switch f.Name {
-		case "xl/workbook.xml":
-			wbData, err = readZip(f)
-		case "xl/_rels/workbook.xml.rels":
-			relsData, err = readZip(f)
-		}
-		if err != nil {
-			return "", err
-		}
-	}
-	if wbData == nil || relsData == nil {
-		return "", fmt.Errorf("xlsx çalışma kitabı bilgisi eksik")
-	}
-	var wb wbXML
-	if err := xml.Unmarshal(wbData, &wb); err != nil {
-		return "", fmt.Errorf("çalışma kitabı çözümlenemedi: %w", err)
-	}
-	rid := ""
-	for _, s := range wb.Sheets {
-		if strings.EqualFold(strings.TrimSpace(s.Name), strings.TrimSpace(name)) {
-			rid = s.RID
-			break
-		}
-	}
-	if rid == "" {
-		return "", fmt.Errorf("çalışma sayfası bulunamadı: %s", name)
-	}
-	var rels relsXML
-	if err := xml.Unmarshal(relsData, &rels); err != nil {
-		return "", fmt.Errorf("çalışma kitabı ilişkileri çözümlenemedi: %w", err)
-	}
-	for _, r := range rels.Rels {
-		if r.ID == rid {
-			if strings.HasPrefix(r.Target, "/") {
-				return strings.TrimPrefix(r.Target, "/"), nil
-			}
-			return "xl/" + r.Target, nil
-		}
-	}
-	return "", fmt.Errorf("çalışma sayfası ilişkisi bulunamadı: %s", name)
 }
 
 func readZip(f *zip.File) ([]byte, error) {

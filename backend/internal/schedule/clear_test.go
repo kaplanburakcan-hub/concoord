@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ipks/ipks/backend/internal/audit"
-	"github.com/ipks/ipks/backend/internal/schedule/importer"
 )
 
 // Gerçek PostgreSQL ister (000109 dahil).
@@ -47,17 +46,17 @@ func TestReplaceAndDeleteSchedule(t *testing.T) {
 	})
 
 	h := NewHandler(pool, audit.NewRecorder(pool, slog.Default()))
-	plan := &importer.Plan{Activities: []importer.Activity{
+	plan := &schedulePlan{Activities: []planActivity{
 		{Code: "A", Name: "a", Phase: "F"},
-		{Code: "B", Name: "b", Phase: "F", Links: []importer.Link{{Pred: "A", DepType: "FS", Kind: importer.KindLogic}}},
+		{Code: "B", Name: "b", Phase: "F", Links: []planLink{{Pred: "A", DepType: "FS", Kind: linkLogic}}},
 	}}
-	if _, err := h.ApplyImport(ctx, projectID, userID, plan); err != nil {
+	if _, err := h.applyPlan(ctx, projectID, userID, plan); err != nil {
 		t.Fatal(err)
 	}
 
 	// Aynı WBS kodlarıyla yerine yazma.
 	plan.Replace = true
-	if _, err := h.ApplyImport(ctx, projectID, userID, plan); err != nil {
+	if _, err := h.applyPlan(ctx, projectID, userID, plan); err != nil {
 		t.Fatalf("yerine yazma başarısız: %v", err)
 	}
 	items, err := h.ListItems(ctx, projectID)
@@ -77,7 +76,7 @@ func TestReplaceAndDeleteSchedule(t *testing.T) {
 		t.Fatalf("boş program için ErrNotFound beklenir: %v", err)
 	}
 	plan.Replace = false
-	if _, err := h.ApplyImport(ctx, projectID, userID, plan); err != nil {
+	if _, err := h.applyPlan(ctx, projectID, userID, plan); err != nil {
 		t.Fatalf("silme sonrası aynı kodlarla yazılabilmeli: %v", err)
 	}
 }

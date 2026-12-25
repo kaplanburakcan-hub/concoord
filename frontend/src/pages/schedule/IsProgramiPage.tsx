@@ -4,10 +4,14 @@ import "frappe-gantt/dist/frappe-gantt.css";
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
 } from "recharts";
-import { api, apiUpload } from "../../api/client";
+import { api } from "../../api/client";
 import { useProjects } from "../ProjectContext";
 import { useAuth } from "../../auth/AuthContext";
 import EstimateModal from "./EstimateModal";
+import FileUploadModal from "./FileUploadModal";
+import {
+  buildColumns, useColumnChoice, ColumnPicker, type Assignment, type Column, type FileColumn,
+} from "./columns";
 import ReplaceNotice from "./ReplaceNotice";
 
 // IsProgramiPage — rota /proje/is-programi. Blok 2 Aşama 1 (WBS + Gantt).
@@ -16,6 +20,9 @@ import ReplaceNotice from "./ReplaceNotice";
 // yalnızca sunucudan gelen `progress` alanı gösterilir.
 
 type ScheduleItem = {
+  planned_start: string | null; planned_finish: string | null;
+  duration_days: number | null; crew_size: number | null; quantity: number | null; unit: string | null;
+  attributes: Record<string, unknown> | null; assignments: Assignment[] | null; imported: boolean;
   id: string; project_id: string; parent_id: string | null;
   wbs_code: string; name: string; sort_order: number; is_milestone: boolean;
   baseline_start: string | null; baseline_finish: string | null;
@@ -64,6 +71,7 @@ export default function IsProgramiPage() {
   const [importOpen, setImportOpen] = useState(false);
   const [estimateOpen, setEstimateOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [fileColumns, setFileColumns] = useState<FileColumn[]>([]);
   const [surveyReplace, setSurveyReplace] = useState(false);
 
   useEffect(() => {
@@ -90,6 +98,8 @@ export default function IsProgramiPage() {
       setItems(s.items);
       setDeps(d.dependencies);
       setBaselines(b.baselines);
+      const c = await api<{ columns: FileColumn[] }>(`/projects/${current.id}/schedule/columns`, { projectId: current.id });
+      setFileColumns(c.columns);
     } finally {
       setLoading(false);
     }
@@ -155,7 +165,11 @@ export default function IsProgramiPage() {
       if (!m.has(key)) m.set(key, []);
       m.get(key)!.push(it);
     }
-    for (const arr of m.values()) arr.sort((a, b) => a.wbs_code.localeCompare(b.wbs_code, "tr", { numeric: true }));
+    for (const arr of m.values()) {
+      arr.sort((a, b) => (a.imported && b.imported
+        ? a.sort_order - b.sort_order
+        : a.wbs_code.localeCompare(b.wbs_code, "tr", { numeric: true })));
+    }
     return m;
   }, [items]);
 
@@ -207,7 +221,7 @@ export default function IsProgramiPage() {
               onClick={() => setImportOpen(true)}
               className="rounded-md border border-emniyet-500/50 text-emniyet-400 hover:bg-emniyet-500/10 px-3 py-1.5 text-xs font-semibold transition"
             >
-              Excel'den İçe Aktar
+              Dosyadan Yükle
             </button>
           )}
           {canEdit && items.length > 0 && (
@@ -250,6 +264,7 @@ export default function IsProgramiPage() {
         <p className="px-4 py-8 text-center text-beton-400 text-sm">Henüz bir WBS kalemi yok.</p>
       ) : tab === "tablo" ? (
         <TableView
+          deps={deps} fileColumns={fileColumns} projectId={current.id}
           items={items} byParent={byParent} canEdit={canEdit}
           baselineDetail={baselineDetail}
           onEdit={(it) => setEditingItem(it)}
@@ -331,7 +346,7 @@ export default function IsProgramiPage() {
         />
       )}
       {importOpen && (
-        <ExcelImportModal
+        <FileUploadModal
           projectId={current.id}
           existing={items.length}
           onClose={() => setImportOpen(false)}
@@ -405,9 +420,52 @@ function SurveyGenModal({ categories, busy, existing, replace, onReplace, onClos
 // Tablo görünümü
 // ---------------------------------------------------------------------------
 
+const BASE_KEYS = ["start", "finish", "progress", "baseline_diff", "source"];
+
+function baseColumns(baselineById: Map<string, BaselineDetail["snapshot"][number]>, compare: boolean): Column<ScheduleItem>[] {
+  const cols: Column<ScheduleItem>[] = [
+    { key: "start", label: "Başlangıç", group: "Genel", render: (it) => <span className="whitespace-nowrap">{it.baseline_start ?? "—"}</span> },
+    { key: "finish", label: "Bitiş", group: "Genel", render: (it) => (
+      <span className={`whitespace-nowrap ${isDelayed(it) ? "text-red-400" : ""}`}>{it.baseline_finish ?? "—"}</span>
+    ) },
+    { key: "progress", label: "İlerleme", group: "Genel", render: (it) => {
+      const delayed = isDelayed(it);
+      const done = isDone(it);
+      return (
+        <div className="flex items-center gap-2 min-w-[130px]">
+          <div className="w-20 h-1.5 rounded-full bg-beton-800 overflow-hidden">
+            <div
+              className={`h-full ${done ? "bg-green-500" : delayed ? "bg-red-500" : "bg-emniyet-500"}`}
+              style={{ width: `${Math.min(100, Math.max(0, it.progress))}%` }}
+            />
+          </div>
+          <span className={`tabular-nums ${done ? "text-green-400" : delayed ? "text-red-400" : "text-beton-300"}`}>
+            {fmtPct(it.progress)}
+          </span>
+        </div>
+      );
+    } },
+  ];
+  if (compare) {
+    cols.push({ key: "baseline_diff", label: "Baseline'a Göre", group: "Genel", render: (it) => {
+      const base = baselineById.get(it.id);
+      return base ? (it.progress - base.progress >= 0 ? "+" : "") + (it.progress - base.progress).toFixed(0) + " puan" : "—";
+    } });
+  }
+  cols.push({ key: "source", label: "Kaynak", group: "Genel", render: (it) => (
+    <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+      it.progress_source === "derived" ? "bg-emniyet-500/15 text-emniyet-400" : "bg-beton-800 text-beton-300"
+    }`}>
+      {it.progress_source === "derived" ? "Hakedişten" : "Elle"}
+    </span>
+  ) });
+  return cols;
+}
+
 function TableView({
-  items, byParent, canEdit, baselineDetail, onEdit, onAddChild, onLinkPoz, onDelete,
+  items, byParent, canEdit, baselineDetail, deps, fileColumns, projectId, onEdit, onAddChild, onLinkPoz, onDelete,
 }: {
+  deps: Dependency[]; fileColumns: FileColumn[]; projectId: string;
   items: ScheduleItem[]; byParent: Map<string, ScheduleItem[]>; canEdit: boolean;
   baselineDetail: BaselineDetail | null;
   onEdit: (it: ScheduleItem) => void; onAddChild: (parentId: string) => void;
@@ -419,6 +477,12 @@ function TableView({
     return m;
   }, [baselineDetail]);
 
+  const columns = buildColumns<ScheduleItem>({
+    items, byParent, deps, fileColumns, base: baseColumns(baselineById, !!baselineDetail),
+  });
+  const { visible, toggle, reset } = useColumnChoice(projectId, items, BASE_KEYS);
+  const shown = columns.filter((c) => visible.has(c.key));
+
   const rows: { item: ScheduleItem; depth: number }[] = [];
   function walk(parentKey: string, depth: number) {
     for (const it of byParent.get(parentKey) ?? []) {
@@ -429,25 +493,24 @@ function TableView({
   walk("", 0);
 
   return (
-    <div className="mt-4 overflow-x-auto rounded-lg border border-beton-800">
+    <div className="mt-4">
+    <div className="mb-2 flex justify-end">
+      <ColumnPicker columns={columns} visible={visible} onToggle={toggle} onReset={reset} />
+    </div>
+    <div className="overflow-x-auto rounded-lg border border-beton-800">
       <table className="text-xs border-collapse w-full">
         <thead>
           <tr className="bg-beton-900">
             <th className="px-3 py-2 text-left text-beton-300 border-b border-beton-800">WBS</th>
             <th className="px-3 py-2 text-left text-beton-300 border-b border-beton-800 min-w-[220px]">Ad</th>
-            <th className="px-3 py-2 text-left text-beton-300 border-b border-beton-800">Başlangıç</th>
-            <th className="px-3 py-2 text-left text-beton-300 border-b border-beton-800">Bitiş</th>
-            <th className="px-3 py-2 text-left text-beton-300 border-b border-beton-800 min-w-[140px]">İlerleme</th>
-            {baselineDetail && <th className="px-3 py-2 text-left text-beton-300 border-b border-beton-800">Baseline'a Göre</th>}
-            <th className="px-3 py-2 text-left text-beton-300 border-b border-beton-800">Kaynak</th>
+            {shown.map((c) => (
+              <th key={c.key} className="px-3 py-2 text-left text-beton-300 border-b border-beton-800 whitespace-nowrap">{c.label}</th>
+            ))}
             {canEdit && <th className="px-3 py-2 text-left text-beton-300 border-b border-beton-800">Aksiyonlar</th>}
           </tr>
         </thead>
         <tbody>
           {rows.map(({ item: it, depth }) => {
-            const delayed = isDelayed(it);
-            const done = isDone(it);
-            const base = baselineById.get(it.id);
             return (
               <tr key={it.id} className="border-b border-beton-800/60 hover:bg-beton-900/40">
                 <td className="px-3 py-2 font-mono text-beton-400 whitespace-nowrap">{it.wbs_code}</td>
@@ -455,35 +518,9 @@ function TableView({
                   {it.is_milestone && <span className="mr-1" title="Kilometre taşı">◆</span>}
                   {it.name}
                 </td>
-                <td className="px-3 py-2 font-mono text-beton-400 whitespace-nowrap">{it.baseline_start ?? "—"}</td>
-                <td className={`px-3 py-2 font-mono whitespace-nowrap ${delayed ? "text-red-400" : "text-beton-400"}`}>
-                  {it.baseline_finish ?? "—"}
-                </td>
-                <td className="px-3 py-2">
-                  <div className="flex items-center gap-2">
-                    <div className="w-20 h-1.5 rounded-full bg-beton-800 overflow-hidden">
-                      <div
-                        className={`h-full ${done ? "bg-green-500" : delayed ? "bg-red-500" : "bg-emniyet-500"}`}
-                        style={{ width: `${Math.min(100, Math.max(0, it.progress))}%` }}
-                      />
-                    </div>
-                    <span className={`font-mono tabular-nums ${done ? "text-green-400" : delayed ? "text-red-400" : "text-beton-300"}`}>
-                      {fmtPct(it.progress)}
-                    </span>
-                  </div>
-                </td>
-                {baselineDetail && (
-                  <td className="px-3 py-2 font-mono tabular-nums text-beton-400">
-                    {base ? (it.progress - base.progress >= 0 ? "+" : "") + (it.progress - base.progress).toFixed(0) + " puan" : "—"}
-                  </td>
-                )}
-                <td className="px-3 py-2">
-                  <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                    it.progress_source === "derived" ? "bg-emniyet-500/15 text-emniyet-400" : "bg-beton-800 text-beton-300"
-                  }`}>
-                    {it.progress_source === "derived" ? "Hakedişten" : "Elle"}
-                  </span>
-                </td>
+                {shown.map((c) => (
+                  <td key={c.key} className="px-3 py-2 font-mono text-beton-400 max-w-[320px] min-w-[72px]">{c.render(it)}</td>
+                ))}
                 {canEdit && (
                   <td className="px-3 py-2 whitespace-nowrap">
                     <div className="flex gap-2 text-[11px]">
@@ -499,6 +536,7 @@ function TableView({
           })}
         </tbody>
       </table>
+    </div>
     </div>
   );
 }
@@ -959,166 +997,6 @@ function DependencyPanel({ projectId, items, deps, onChanged }: { projectId: str
             <button onClick={() => remove(d)} className="ml-auto text-red-400 hover:text-red-300">Sil</button>
           </div>
         ))}
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Excel'den iş programı içe aktarma (R4 biçimi): önizleme → kayıt
-// ---------------------------------------------------------------------------
-
-type ImportIssue = { code?: string; level: "error" | "warning"; message: string };
-type ImportSummary = {
-  activities: number; phases: number; logic_links: number; resource_links: number;
-  project_finish_day: number; project_finish?: string; errors: number; warnings: number;
-};
-type ImportPreview = { plan: { issues: ImportIssue[]; summary: ImportSummary }; can_apply: boolean };
-type ImportResult = { phases: number; activities: number; logic_links: number; resource_links: number };
-
-function ExcelImportModal({ projectId, existing, onClose, onApplied }: {
-  projectId: string; existing: number; onClose: () => void; onApplied: () => void;
-}) {
-  const [file, setFile] = useState<File | null>(null);
-  const [sokum, setSokum] = useState("");
-  const [yer, setYer] = useState("");
-  const [replace, setReplace] = useState(false);
-  const [preview, setPreview] = useState<ImportPreview | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  function buildForm(): FormData {
-    const fd = new FormData();
-    fd.append("file", file as File);
-    if (sokum.trim()) fd.append("sokum_gun", sokum.trim());
-    if (yer) fd.append("yer_teslimi", yer);
-    if (replace) fd.append("replace", "true");
-    return fd;
-  }
-
-  function resetPreview() {
-    setPreview(null);
-    setErr(null);
-  }
-
-  async function runPreview() {
-    if (!file) return;
-    setBusy(true);
-    setErr(null);
-    setPreview(null);
-    try {
-      setPreview(await apiUpload<ImportPreview>(`/projects/${projectId}/schedule/import/preview`, buildForm()));
-    } catch (e: any) {
-      setErr(e?.api?.message || "Dosya çözümlenemedi.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function runApply() {
-    if (!file) return;
-    setBusy(true);
-    setErr(null);
-    try {
-      await apiUpload<ImportResult>(`/projects/${projectId}/schedule/import/apply`, buildForm());
-      onApplied();
-    } catch (e: any) {
-      setErr(e?.api?.message || "Kaydedilemedi.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const s = preview?.plan.summary;
-  const issues = preview?.plan.issues ?? [];
-  const canSave = !!preview?.can_apply && !!yer && !busy && (existing === 0 || replace);
-
-  return (
-    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="w-full max-w-xl rounded-xl border border-beton-700 bg-beton-900 p-5 max-h-[85vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        <h2 className="font-display text-lg font-bold text-beton-100">Excel'den İş Programı İçe Aktar</h2>
-        <p className="mt-1 text-xs text-beton-400">
-          "İş Programı" sayfalı dosya (R4 biçimi). Önce önizleme yapılır; hata yoksa ve yer teslimi tarihi girilmişse kaydedilir.
-        </p>
-
-        <div className="mt-4 space-y-3">
-          <label className="block text-xs text-beton-300">
-            Dosya (.xlsx veya .csv)
-            <input
-              type="file" accept=".xlsx,.csv"
-              onChange={(e) => { setFile(e.target.files?.[0] ?? null); resetPreview(); }}
-              className="mt-1 block w-full text-xs text-beton-300"
-            />
-          </label>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block text-xs text-beton-300">
-              Söküm gecikmesi (gün)
-              <input
-                type="number" min={0} max={3650} value={sokum}
-                onChange={(e) => { setSokum(e.target.value); resetPreview(); }}
-                placeholder="ör. 21"
-                className="mt-1 w-full rounded-md bg-beton-950 border border-beton-700 px-2 py-1.5 text-sm text-beton-100"
-              />
-            </label>
-            <label className="block text-xs text-beton-300">
-              Yer teslimi tarihi (kayıt için zorunlu)
-              <input
-                type="date" value={yer}
-                onChange={(e) => { setYer(e.target.value); resetPreview(); }}
-                className="mt-1 w-full rounded-md bg-beton-950 border border-beton-700 px-2 py-1.5 text-sm text-beton-100"
-              />
-            </label>
-          </div>
-          <div>
-            <button
-              onClick={runPreview} disabled={!file || busy}
-              className="rounded-md border border-beton-700 text-beton-200 hover:bg-beton-800 disabled:opacity-60 px-3 py-1.5 text-xs font-semibold transition"
-            >
-              {busy && !preview ? "Çözümleniyor…" : "Önizle"}
-            </button>
-          </div>
-        </div>
-
-        {err && <p className="mt-3 text-xs text-red-400">{err}</p>}
-
-        {s && (
-          <div className="mt-4 rounded-lg border border-beton-800 p-3 text-xs text-beton-300 space-y-2">
-            <div className="grid grid-cols-2 gap-x-4 gap-y-1">
-              <span>Faaliyet: <span className="font-mono">{s.activities}</span></span>
-              <span>Faz: <span className="font-mono">{s.phases}</span></span>
-              <span>Mantık bağlantısı: <span className="font-mono">{s.logic_links}</span></span>
-              <span>Kaynak sırası: <span className="font-mono">{s.resource_links}</span></span>
-              <span>Bitiş günü: <span className="font-mono">{s.project_finish_day}</span></span>
-              <span>Hata / uyarı: <span className="font-mono">{s.errors} / {s.warnings}</span></span>
-            </div>
-            {issues.length > 0 && (
-              <ul className="mt-2 max-h-56 overflow-y-auto space-y-1">
-                {issues.slice(0, 60).map((i, idx) => (
-                  <li key={idx} className={i.level === "error" ? "text-red-400" : "text-amber-400"}>
-                    {i.code ? <span className="font-mono">{i.code}: </span> : null}{i.message}
-                  </li>
-                ))}
-                {issues.length > 60 && <li className="text-beton-500">… ve {issues.length - 60} sorun daha</li>}
-              </ul>
-            )}
-            {!preview?.can_apply && <p className="text-red-400">Kayıt için önce hataların giderilmesi gerekir.</p>}
-            {preview?.can_apply && !yer && <p className="text-amber-400">Kayıt için yer teslimi tarihi girin.</p>}
-          </div>
-        )}
-
-        <ReplaceNotice existing={existing} checked={replace} onChange={setReplace} />
-
-        <div className="mt-5 flex justify-end gap-2">
-          <button onClick={onClose} className="rounded-md border border-beton-700 text-beton-300 hover:bg-beton-800 px-3 py-1.5 text-sm transition">
-            Vazgeç
-          </button>
-          <button
-            onClick={runApply} disabled={!canSave}
-            className="rounded-md bg-emniyet-500 hover:bg-emniyet-600 disabled:opacity-60 text-white-solid font-semibold px-3 py-1.5 text-sm transition"
-          >
-            {busy && preview ? "Kaydediliyor…" : "Kaydet"}
-          </button>
-        </div>
       </div>
     </div>
   );

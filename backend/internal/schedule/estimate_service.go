@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"time"
 
@@ -11,7 +12,6 @@ import (
 
 	"github.com/ipks/ipks/backend/internal/httpx"
 	"github.com/ipks/ipks/backend/internal/schedule/estimate"
-	"github.com/ipks/ipks/backend/internal/schedule/importer"
 )
 
 type estimateReq struct {
@@ -114,24 +114,28 @@ func (h *Handler) BuildEstimate(ctx context.Context, projectID uuid.UUID, p esti
 }
 
 // estimatePlan — öngörüyü içe aktarma planına çevirir; kayıt yolu ortaktır.
-func estimatePlan(res estimate.Result) *importer.Plan {
-	plan := &importer.Plan{Source: "kesif_norm_ongorusu"}
+func estimatePlan(res estimate.Result) *schedulePlan {
+	plan := &schedulePlan{Source: "kesif_norm_ongorusu"}
 	for _, r := range res.Rows {
 		qty, cost := r.Miktar, r.Tutar
-		a := importer.Activity{
+		a := planActivity{
 			Code: r.Code, Name: r.Name, Phase: r.Kategori, Quantity: &qty, Unit: r.Birim,
 			Cost: &cost, PlannedStart: r.Start, PlannedFinish: r.Finish, PozID: r.PozID,
+			Attributes: map[string]any{"_cost": r.Tutar},
 		}
 		if r.Days > 0 {
 			days := r.Days
 			a.DurationDays = &days
+		}
+		if r.AdamSaat > 0 {
+			a.Attributes["_work_hours"] = math.Round(r.AdamSaat*10) / 10
 		}
 		if r.Crew > 0 {
 			crew := r.Crew
 			a.CrewSize = &crew
 		}
 		for _, l := range r.Links {
-			a.Links = append(a.Links, importer.Link{Pred: l.Pred, DepType: l.DepType, Lag: l.Lag, Kind: importer.KindLogic})
+			a.Links = append(a.Links, planLink{Pred: l.Pred, DepType: l.DepType, Lag: l.Lag, Kind: linkLogic})
 		}
 		plan.Activities = append(plan.Activities, a)
 	}
@@ -184,7 +188,7 @@ func (h *Handler) EstimateApplyHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	plan := estimatePlan(res)
 	plan.Replace = replace
-	out, err := h.ApplyImport(r.Context(), pid, uid, plan)
+	out, err := h.applyPlan(r.Context(), pid, uid, plan)
 	if errors.Is(err, ErrImportEmpty) {
 		httpx.Error(w, r, http.StatusUnprocessableEntity, httpx.CodeValidation, err.Error(), nil)
 		return

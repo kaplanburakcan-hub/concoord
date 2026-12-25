@@ -35,18 +35,33 @@ type ItemDTO struct {
 	Weight         float64    `json:"weight"`
 	Progress       float64    `json:"progress"` // ComputeProgress'ten — HER ZAMAN istek anında hesaplanır
 	RowVersion     int        `json:"row_version"`
+
+	// Tablo görünümündeki seçmeli sütunlar.
+	PlannedStart  *string          `json:"planned_start"`
+	PlannedFinish *string          `json:"planned_finish"`
+	DurationDays  *int             `json:"duration_days"`
+	CrewSize      *int             `json:"crew_size"`
+	Quantity      *float64         `json:"quantity"`
+	Unit          *string          `json:"unit"`
+	Attributes    map[string]any   `json:"attributes"`
+	Assignments   []map[string]any `json:"assignments"`
+	Imported      bool             `json:"imported"`
 }
 
 const itemCols = `
 	id, project_id, parent_id, wbs_code, name, sort_order, is_milestone,
 	to_char(baseline_start,'YYYY-MM-DD'), to_char(baseline_finish,'YYYY-MM-DD'),
 	to_char(actual_start,'YYYY-MM-DD'), to_char(actual_finish,'YYYY-MM-DD'),
-	progress_source, manual_progress, weight::float8, row_version`
+	progress_source, manual_progress, weight::float8, row_version,
+	to_char(planned_start,'YYYY-MM-DD'), to_char(planned_finish,'YYYY-MM-DD'), duration_days, crew_size,
+	quantity::float8, unit, attributes, assignments, (import_id IS NOT NULL)`
 
 func scanItem(row pgx.Row, it *ItemDTO) error {
 	return row.Scan(&it.ID, &it.ProjectID, &it.ParentID, &it.WbsCode, &it.Name, &it.SortOrder, &it.IsMilestone,
 		&it.BaselineStart, &it.BaselineFinish, &it.ActualStart, &it.ActualFinish,
-		&it.ProgressSource, &it.ManualProgress, &it.Weight, &it.RowVersion)
+		&it.ProgressSource, &it.ManualProgress, &it.Weight, &it.RowVersion,
+		&it.PlannedStart, &it.PlannedFinish, &it.DurationDays, &it.CrewSize,
+		&it.Quantity, &it.Unit, &it.Attributes, &it.Assignments, &it.Imported)
 }
 
 // ListItems — projenin tüm WBS ağacını, HER kalem için istek anında

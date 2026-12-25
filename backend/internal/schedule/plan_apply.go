@@ -9,12 +9,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ipks/ipks/backend/internal/audit"
-	"github.com/ipks/ipks/backend/internal/schedule/importer"
 )
 
 var (
-	// ErrImportInvalid — içe aktarma planında kayda engel (hata seviyesinde) sorun var.
-	ErrImportInvalid = errors.New("içe aktarma planında hatalar var")
 	// ErrImportEmpty — dosyada hiç faaliyet yok.
 	ErrImportEmpty = errors.New("dosyada faaliyet yok")
 )
@@ -30,19 +27,15 @@ type ImportResult struct {
 	ResourceLinks int `json:"resource_links"`
 }
 
-// ApplyImport — doğrulanmış planı iş programına yazar. Kurallar:
-//   - plan hata içermemeli (önizlemede can_apply=true);
+// applyPlan — hesaplanan planı iş programına yazar. Kurallar:
 //   - mevcut iş programı varsa plan.Replace gerekir (yoksa ErrScheduleNotEmpty);
-//   - faz kökleri "FAZ-nn", faaliyetler R4 kodunu WBS kodu olarak alır;
+//   - faz kökleri "FAZ-nn", faaliyet kodu WBS kodu olur;
 //   - tüm yazma tek transaction'da; tek audit kaydı (kalem başına değil).
 //
 // Planlanan tarihler hem planned_* hem baseline_* alanlarına yazılır: arayüz,
-// Gantt ve S-eğrisi baseline_* okur. Kaydırma ayrıştırıcıda yapılır.
-func (h *Handler) ApplyImport(ctx context.Context, projectID, actorID uuid.UUID, plan *importer.Plan) (ImportResult, error) {
+// Gantt ve S-eğrisi baseline_* okur.
+func (h *Handler) applyPlan(ctx context.Context, projectID, actorID uuid.UUID, plan *schedulePlan) (ImportResult, error) {
 	var res ImportResult
-	if plan.Summary.Errors > 0 {
-		return res, ErrImportInvalid
-	}
 	if len(plan.Activities) == 0 {
 		return res, ErrImportEmpty
 	}
@@ -114,17 +107,16 @@ func (h *Handler) ApplyImport(ctx context.Context, projectID, actorID uuid.UUID,
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO schedule_items (
 				project_id, parent_id, wbs_code, name, sort_order, weight, progress_source,
-				source_code, activity_type, team, quantity, unit, base_productivity,
+				source_code, quantity, unit,
 				crew_size, duration_days, planned_start, planned_finish,
-				baseline_start, baseline_finish)
-			VALUES ($1,$2,$3,$4,$5,$6,$16,
-				$3, NULLIF($7,''), NULLIF($8,''), $9, NULLIF($10,''), $11,
-				$12, $13, NULLIF($14,'')::date, NULLIF($15,'')::date,
-				NULLIF($14,'')::date, NULLIF($15,'')::date)
+				baseline_start, baseline_finish, attributes)
+			VALUES ($1,$2,$3,$4,$5,$6,$13,
+				$3, $7, NULLIF($8,''),
+				$9, $10, NULLIF($11,'')::date, NULLIF($12,'')::date,
+				NULLIF($11,'')::date, NULLIF($12,'')::date, $14)
 			RETURNING id`,
 			projectID, parent, a.Code, a.Name, i, costOf(a),
-			a.Type, a.Team, a.Quantity, a.Unit, a.Productivity,
-			a.CrewSize, a.DurationDays, a.PlannedStart, a.PlannedFinish, progressSource(a),
+			a.Quantity, a.Unit, a.CrewSize, a.DurationDays, a.PlannedStart, a.PlannedFinish, progressSource(a), a.Attributes,
 		).Scan(&id); err != nil {
 			return res, mapImportErr(err)
 		}
@@ -156,22 +148,14 @@ func (h *Handler) ApplyImport(ctx context.Context, projectID, actorID uuid.UUID,
 
 	for _, a := range plan.Activities {
 		for _, l := range a.Links {
-			if l.Redundant {
-				continue
-			}
-			var pct *float64
-			if l.LagPct != nil {
-				v := *l.LagPct
-				pct = &v
-			}
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO schedule_dependencies (predecessor_id, successor_id, dep_type, lag_days, lag_percent, link_kind)
-				VALUES ($1,$2,$3,$4,$5,$6)`,
-				actID[l.Pred], actID[a.Code], l.DepType, l.Lag, pct, l.Kind,
+				INSERT INTO schedule_dependencies (predecessor_id, successor_id, dep_type, lag_days, link_kind)
+				VALUES ($1,$2,$3,$4,$5)`,
+				actID[l.Pred], actID[a.Code], l.DepType, l.Lag, l.Kind,
 			); err != nil {
 				return res, mapImportErr(err)
 			}
-			if l.Kind == importer.KindResource {
+			if l.Kind == linkResource {
 				res.ResourceLinks++
 			} else {
 				res.LogicLinks++
@@ -180,9 +164,6 @@ func (h *Handler) ApplyImport(ctx context.Context, projectID, actorID uuid.UUID,
 	}
 
 	source := plan.Source
-	if source == "" {
-		source = "excel_ice_aktarma"
-	}
 	m := audit.MetaFrom(ctx)
 	if err := h.rec.RecordTx(ctx, tx, audit.Entry{
 		ActorID: actorID.String(), Entity: "schedule_items", EntityID: projectID.String(), Action: audit.ActionInsert,
@@ -201,21 +182,21 @@ func (h *Handler) ApplyImport(ctx context.Context, projectID, actorID uuid.UUID,
 	return res, nil
 }
 
-func progressSource(a importer.Activity) string {
+func progressSource(a planActivity) string {
 	if a.PozID != "" {
 		return "derived"
 	}
 	return "manual"
 }
 
-func costOf(a importer.Activity) float64 {
+func costOf(a planActivity) float64 {
 	if a.Cost == nil {
 		return 0
 	}
 	return *a.Cost
 }
 
-// mapImportErr — eşzamanlı bir içe aktarmanın WBS kodu çakışması (23505) 409 olur.
+// mapImportErr — eşzamanlı bir kaydın WBS kodu çakışması (23505) 409 olur.
 func mapImportErr(err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
