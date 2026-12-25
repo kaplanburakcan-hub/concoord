@@ -27,6 +27,7 @@ function canon(u: string) {
   const v = u.trim().toLocaleLowerCase("tr").replace("²", "2").replace("³", "3").replace(/\.$/, "");
   if (["m", "mt", "metre", "mtul"].includes(v)) return "m";
   if (v === "ton") return "t";
+  if (v === "tk") return "takım";
   if (v === "ad") return "adet";
   return v;
 }

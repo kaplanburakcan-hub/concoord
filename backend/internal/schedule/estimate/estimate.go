@@ -159,6 +159,8 @@ func unitFactor(item, norm string) float64 {
 			return "m"
 		case "t", "ton":
 			return "t"
+		case "tk", "takim":
+			return "takim"
 		case "ad", "adet":
 			return "adet"
 		}

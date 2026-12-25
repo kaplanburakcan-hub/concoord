@@ -127,7 +127,7 @@ export default function VerimlilikNormlariPage() {
         <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">Verimlilik Normları</h1>
         <p className="mt-1 text-sm text-beton-400">
           Birim adam-saat referansları. Süreli öngörüde önce kendi normlarınız, sonra firma verisi, sonra hazır kütüphane kullanılır.
-          Hazır değerler resmî analizlerdir (ÇŞB 2024 inşaat, NAVFAC P-405 1996 tesisat); saha verimliliğiniz farklıysa kendi değerinizi ekleyin.
+          Hazır değerler resmî analizlerdir (ÇŞB 2024 inşaat ve 2026 mekanik/elektrik analizleri; birkaç kalemde NAVFAC P-405); saha verimliliğiniz farklıysa kendi değerinizi ekleyin.
         </p>
       </div>
 
