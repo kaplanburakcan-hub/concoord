@@ -23,6 +23,7 @@ type Item struct {
 	Miktar   float64
 	Tutar    float64
 	PozID    string
+	PozNo    string // keşifteki poz numarası
 }
 
 // Norm — verimlilik normu (birim başına adam-saat).
@@ -32,20 +33,29 @@ type Norm struct {
 	Imalat   string  `json:"imalat"`
 	Birim    string  `json:"birim"`
 	AdamSaat float64 `json:"adam_saat"`
+	Source   string  `json:"source"` // kullanici | firma | csb | navfac
+	PozNo    string  `json:"poz_no,omitempty"`
+	PozOnly  bool    `json:"-"` // yalnız poz numarasıyla eşleşir, adla değil
 }
+
+// sourceBonus — ada göre eşleşmede kullanıcının ve firmanın kendi verisi,
+// hazır kütüphaneden önce gelir.
+var sourceBonus = map[string]float64{"kullanici": 0.3, "firma": 0.2}
 
 // Override — kullanıcının önizlemede değiştirdiği değerler.
 // NormID nil → otomatik eşleştirme; "" → eşleştirme yok.
 type Override struct {
-	NormID *string `json:"norm_id,omitempty"`
-	Crew   *int    `json:"crew,omitempty"`
-	Days   *int    `json:"days,omitempty"`
+	NormID    *string  `json:"norm_id,omitempty"`
+	UnitHours *float64 `json:"unit_hours,omitempty"` // elle birim adam-saat
+	Crew      *int     `json:"crew,omitempty"`
+	Days      *int     `json:"days,omitempty"`
 }
 
 type Params struct {
 	Start       time.Time // yer teslimi; ilk iş günü ertesi gündür
 	HoursPerDay float64
-	DaysPerWeek int // 5, 6 veya 7
+	DaysPerWeek int  // 5, 6 veya 7
+	NoNorms     bool // hazır normlar uygulanmaz; yalnız elle girilenler
 }
 
 type Link struct {
@@ -55,24 +65,28 @@ type Link struct {
 }
 
 type Row struct {
-	ItemID   string  `json:"item_id"`
-	Code     string  `json:"code"`
-	Kategori string  `json:"kategori"`
-	Name     string  `json:"name"`
-	Birim    string  `json:"birim"`
-	Miktar   float64 `json:"miktar"`
-	Tutar    float64 `json:"tutar"`
-	PozID    string  `json:"-"`
-	NormID   string  `json:"norm_id"`
-	NormName string  `json:"norm_name"`
-	Score    float64 `json:"score"`
-	AdamSaat float64 `json:"adam_saat"` // toplam
-	Crew     int     `json:"crew"`
-	Days     int     `json:"days"` // 0 → süre yok, ağa girmez
-	Start    string  `json:"start"`
-	Finish   string  `json:"finish"`
-	Stage    string  `json:"stage"`
-	Links    []Link  `json:"links"`
+	ItemID    string  `json:"item_id"`
+	Code      string  `json:"code"`
+	Kategori  string  `json:"kategori"`
+	Name      string  `json:"name"`
+	Birim     string  `json:"birim"`
+	Miktar    float64 `json:"miktar"`
+	Tutar     float64 `json:"tutar"`
+	PozID     string  `json:"-"`
+	NormID    string  `json:"norm_id"`
+	NormName  string  `json:"norm_name"`
+	Score     float64 `json:"score"`
+	AdamSaat  float64 `json:"adam_saat"`  // toplam
+	UnitHours float64 `json:"unit_hours"` // birim başına
+	MatchKind string  `json:"match_kind"` // elle | poz | ad | secim | ""
+	Source    string  `json:"source"`
+	PozNo     string  `json:"poz_no"`
+	Crew      int     `json:"crew"`
+	Days      int     `json:"days"` // 0 → süre yok, ağa girmez
+	Start     string  `json:"start"`
+	Finish    string  `json:"finish"`
+	Stage     string  `json:"stage"`
+	Links     []Link  `json:"links"`
 }
 
 type Summary struct {
@@ -183,16 +197,37 @@ func match(it Item, norms []Norm) (Norm, float64, bool) {
 	// İç cephe işleri normlarda "duvar" adıyla geçer.
 	want := stems(strings.ReplaceAll(fold(it.Tanim), "ic cephe", "ic duvar"))
 	var best Norm
-	bestScore := 0.0
+	bestScore, bestRank := 0.0, 0.0
 	for _, n := range norms {
-		if unitFactor(it.Birim, n.Birim) == 0 || opposed(want, stems(n.Imalat)) {
+		if n.PozOnly || unitFactor(it.Birim, n.Birim) == 0 || opposed(want, stems(n.Imalat)) {
 			continue
 		}
-		if s := score(want, stems(n.Imalat)); s > bestScore {
-			best, bestScore = n, s
+		s := score(want, stems(n.Imalat))
+		if s >= minScore && s+sourceBonus[n.Source] > bestRank {
+			best, bestScore, bestRank = n, s, s+sourceBonus[n.Source]
 		}
 	}
 	return best, bestScore, bestScore >= minScore
+}
+
+// matchPoz — poz numarası aynı olan norm; kullanıcının kendi kaydı önce gelir.
+func matchPoz(it Item, norms []Norm) (Norm, bool) {
+	want := strings.TrimSpace(it.PozNo)
+	var best Norm
+	found := false
+	for _, n := range norms {
+		if want == "" || strings.TrimSpace(n.PozNo) != want || unitFactor(it.Birim, n.Birim) == 0 {
+			continue
+		}
+		// Ada göre kütüphane normları birkaç pozun özetidir; asıl poz kaydı tercih edilir.
+		if n.Source == "kullanici" {
+			return n, true
+		}
+		if n.PozOnly {
+			best, found = n, true
+		}
+	}
+	return best, found
 }
 
 // ---------------------------------------------------------------------------
@@ -338,18 +373,30 @@ func Build(items []Item, norms []Norm, ov map[string]Override, p Params) Result 
 		o := ov[it.ID]
 		var norm Norm
 		var ok bool
-		if o.NormID != nil {
+		r.PozNo = it.PozNo
+		switch {
+		case o.UnitHours != nil && *o.UnitHours > 0:
+			r.UnitHours = *o.UnitHours
+			r.AdamSaat = it.Miktar * r.UnitHours
+			r.MatchKind, r.Source, r.Score = "elle", "elle", 1
+			res.Summary.Matched++
+		case o.NormID != nil:
 			norm, ok = normByID[*o.NormID]
 			ok = ok && unitFactor(it.Birim, norm.Birim) > 0
 			if ok {
-				r.Score = 1
+				r.Score, r.MatchKind = 1, "secim"
 			}
-		} else {
-			norm, r.Score, ok = match(it, norms)
+		case !p.NoNorms:
+			if norm, ok = matchPoz(it, norms); ok {
+				r.Score, r.MatchKind = 1, "poz"
+			} else if norm, r.Score, ok = match(it, norms); ok {
+				r.MatchKind = "ad"
+			}
 		}
 		if ok {
-			r.NormID, r.NormName = norm.ID, norm.Imalat
-			r.AdamSaat = it.Miktar * unitFactor(it.Birim, norm.Birim) * norm.AdamSaat
+			r.NormID, r.NormName, r.Source = norm.ID, norm.Imalat, norm.Source
+			r.UnitHours = unitFactor(it.Birim, norm.Birim) * norm.AdamSaat
+			r.AdamSaat = it.Miktar * r.UnitHours
 			res.Summary.Matched++
 		}
 		r.Stage = stageOf(it.Tanim, r.NormName, it.Kategori)

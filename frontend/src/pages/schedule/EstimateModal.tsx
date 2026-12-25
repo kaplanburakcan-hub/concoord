@@ -2,16 +2,23 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import ReplaceNotice from "./ReplaceNotice";
 
-type Norm = { id: string; kategori: string; imalat: string; birim: string; adam_saat: number };
+type Norm = { id: string; kategori: string; imalat: string; birim: string; adam_saat: number; source: string };
 type Link = { pred: string; dep_type: string; lag: number };
 type Row = {
   item_id: string; code: string; kategori: string; name: string; birim: string; miktar: number;
   norm_id: string; norm_name: string; score: number; adam_saat: number;
   crew: number; days: number; start: string; finish: string; links: Link[];
+  unit_hours: number; match_kind: string; source: string; poz_no: string;
 };
 type Summary = { items: number; matched: number; no_duration: number; work_days: number; finish: string };
 type Estimate = { rows: Row[]; summary: Summary; norms: Norm[] };
-type Override = { norm_id?: string; crew?: number; days?: number };
+type Override = { norm_id?: string; crew?: number; days?: number; unit_hours?: number };
+
+const SOURCES: [string, string][] = [
+  ["kullanici", "Kendi normlarım"], ["firma", "Firma verisi"],
+  ["csb", "ÇŞB analizi"], ["navfac", "NAVFAC P-405"],
+];
+const sourceLabel = (s: string) => (s === "elle" ? "Elle girildi" : SOURCES.find(([k]) => k === s)?.[1] ?? "");
 
 const trDate = (s: string) => (s ? s.split("-").reverse().join(".") : "—");
 
@@ -34,6 +41,8 @@ export default function EstimateModal({ projectId, existing, onClose, onApplied 
   const [hours, setHours] = useState("9");
   const [week, setWeek] = useState("6");
   const [replace, setReplace] = useState(false);
+  const [noNorms, setNoNorms] = useState(false);
+  const [saved, setSaved] = useState<Record<string, boolean>>({});
   const [overrides, setOverrides] = useState<Record<string, Override>>({});
   const [est, setEst] = useState<Estimate | null>(null);
   const [stale, setStale] = useState(false);
@@ -41,7 +50,7 @@ export default function EstimateModal({ projectId, existing, onClose, onApplied 
   const [err, setErr] = useState<string | null>(null);
 
   const body = () => ({
-    start_date: start, hours_per_day: Number(hours) || 9, days_per_week: Number(week), overrides, replace,
+    start_date: start, hours_per_day: Number(hours) || 9, days_per_week: Number(week), overrides, replace, no_norms: noNorms,
   });
 
   async function run(path: "estimate" | "estimate/apply") {
@@ -67,6 +76,21 @@ export default function EstimateModal({ projectId, existing, onClose, onApplied 
   function edit(id: string, patch: Override) {
     setOverrides((o) => ({ ...o, [id]: { ...o[id], ...patch } }));
     setStale(true);
+  }
+
+  // Elle girilen değeri sonraki projelerde de kullanmak için.
+  async function saveNorm(r: Row, hours: number) {
+    setErr(null);
+    try {
+      await api("/manhour/norms", {
+        method: "POST",
+        body: { kategori: r.kategori, imalat_aciklamasi: r.name, birim: r.birim, ortalama_adam_saat: hours, poz_no: r.poz_no },
+      });
+      setSaved((m) => ({ ...m, [r.item_id]: true }));
+    } catch (e: any) {
+      const details = e?.api?.details ? Object.values(e.api.details).join(", ") : "";
+      setErr(details || e?.api?.message || "Norm kaydedilemedi.");
+    }
   }
 
   const s = est?.summary;
@@ -103,6 +127,10 @@ export default function EstimateModal({ projectId, existing, onClose, onApplied 
           >
             {est ? "Yeniden Hesapla" : "Hesapla"}
           </button>
+          <label className="flex items-center gap-2 text-xs text-beton-300 pb-1.5 cursor-pointer">
+            <input type="checkbox" checked={noNorms} onChange={(e) => { setNoNorms(e.target.checked); setStale(true); }} />
+            Hazır normları kullanma, değerleri ben gireceğim
+          </label>
         </div>
 
         {err && <p className="mt-3 text-xs text-red-400">{err}</p>}
@@ -126,7 +154,7 @@ export default function EstimateModal({ projectId, existing, onClose, onApplied 
               <table className="w-full text-xs">
                 <thead className="text-beton-400">
                   <tr className="text-left">
-                    <th className="py-1 pr-2">WBS</th><th className="pr-2">Kalem</th><th className="pr-2">Norm</th>
+                    <th className="py-1 pr-2">WBS</th><th className="pr-2">Kalem</th><th className="pr-2">Norm</th><th className="pr-2">Adam-saat / birim</th>
                     <th className="pr-2">Ekip</th><th className="pr-2">Gün</th><th className="pr-2">Başlangıç</th>
                     <th className="pr-2">Bitiş</th><th>Öncüller</th>
                   </tr>
@@ -142,14 +170,40 @@ export default function EstimateModal({ projectId, existing, onClose, onApplied 
                       <td className="pr-2 py-1">
                         <select
                           value={overrides[r.item_id]?.norm_id ?? r.norm_id}
-                          onChange={(e) => edit(r.item_id, { norm_id: e.target.value })}
-                          className={`w-52 ${inputCls} ${r.norm_id && r.score < 0.75 ? "border-amber-500/60" : ""}`}
+                          onChange={(e) => edit(r.item_id, { norm_id: e.target.value, unit_hours: undefined })}
+                          className={`w-52 ${inputCls} ${r.match_kind === "ad" && r.score < 0.75 ? "border-amber-500/60" : ""}`}
                         >
                           <option value="">— eşleşme yok —</option>
-                          {est.norms.filter((n) => unitOk(r.birim, n.birim)).map((n) => (
-                            <option key={n.id} value={n.id}>{n.imalat} ({n.adam_saat.toLocaleString("tr-TR")} a-s/{n.birim})</option>
-                          ))}
+                          {SOURCES.map(([src, label]) => {
+                            const list = est.norms.filter((n) => n.source === src && unitOk(r.birim, n.birim));
+                            return list.length > 0 && (
+                              <optgroup key={src} label={label}>
+                                {list.map((n) => (
+                                  <option key={n.id} value={n.id}>{n.imalat} ({n.adam_saat.toLocaleString("tr-TR")} a-s/{n.birim})</option>
+                                ))}
+                              </optgroup>
+                            );
+                          })}
                         </select>
+                        {r.source && (
+                          <div className="text-beton-500">{sourceLabel(r.source)}{r.match_kind === "poz" ? " · poz eşleşmesi" : ""}</div>
+                        )}
+                      </td>
+                      <td className="pr-2 py-1">
+                        <input
+                          type="number" min={0} step="any"
+                          value={overrides[r.item_id]?.unit_hours ?? (r.unit_hours ? Math.round(r.unit_hours * 10000) / 10000 : "")}
+                          onChange={(e) => {
+                            edit(r.item_id, { unit_hours: Number(e.target.value) || undefined, days: undefined });
+                            setSaved((m) => ({ ...m, [r.item_id]: false }));
+                          }}
+                          className={`w-24 ${inputCls}`}
+                        />
+                        {(overrides[r.item_id]?.unit_hours ?? 0) > 0 && (
+                          saved[r.item_id]
+                            ? <div className="text-green-400">Kaydedildi</div>
+                            : <button onClick={() => saveNorm(r, overrides[r.item_id]!.unit_hours!)} className="block text-beton-400 underline">Normlarıma kaydet</button>
+                        )}
                       </td>
                       <td className="pr-2 py-1">
                         <input

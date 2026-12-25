@@ -20,6 +20,7 @@ type estimateReq struct {
 	DaysPerWeek int                          `json:"days_per_week"`
 	Overrides   map[string]estimate.Override `json:"overrides"`
 	Replace     bool                         `json:"replace"`
+	NoNorms     bool                         `json:"no_norms"`
 }
 
 type estimateResp struct {
@@ -28,7 +29,7 @@ type estimateResp struct {
 }
 
 func (req estimateReq) params() (estimate.Params, map[string]string) {
-	p := estimate.Params{HoursPerDay: req.HoursPerDay, DaysPerWeek: req.DaysPerWeek}
+	p := estimate.Params{HoursPerDay: req.HoursPerDay, DaysPerWeek: req.DaysPerWeek, NoNorms: req.NoNorms}
 	errs := map[string]string{}
 	t, err := time.Parse("2006-01-02", req.StartDate)
 	if err != nil || t.Year() < 2000 || t.Year() > 2100 {
@@ -55,26 +56,41 @@ func (h *Handler) BuildEstimate(ctx context.Context, projectID uuid.UUID, p esti
 		return res, nil, ErrNoSurveyItems
 	}
 	units := map[uuid.UUID]string{}
-	rows, err := h.pool.Query(ctx, `SELECT id, birim FROM project_survey_items WHERE project_id=$1`, projectID)
+	pozNos := map[uuid.UUID]string{}
+	rows, err := h.pool.Query(ctx,
+		`SELECT id, birim, COALESCE(btrim(poz_no),'') FROM project_survey_items WHERE project_id=$1`, projectID)
 	if err != nil {
 		return res, nil, err
 	}
 	defer rows.Close()
+	wanted := []string{}
 	for rows.Next() {
 		var id uuid.UUID
-		var u string
-		if err := rows.Scan(&id, &u); err != nil {
+		var u, pz string
+		if err := rows.Scan(&id, &u, &pz); err != nil {
 			return res, nil, err
 		}
-		units[id] = u
+		units[id], pozNos[id] = u, pz
+		if pz != "" {
+			wanted = append(wanted, pz)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return res, nil, err
 	}
 
+	// Adla eşleşen normlar + yalnız keşifte geçen poz numaralarının analizleri.
 	nrows, err := h.pool.Query(ctx, `
-		SELECT id::text, kategori, imalat_aciklamasi, COALESCE(birim,''), ortalama_adam_saat::float8
-		FROM manhour_norms WHERE ortalama_adam_saat > 0 ORDER BY sort_order`)
+		SELECT id, kategori, imalat, birim, adam_saat, source, poz_no, poz_only FROM (
+			SELECT id::text AS id, kategori, imalat_aciklamasi AS imalat, COALESCE(birim,'') AS birim,
+			       ortalama_adam_saat::float8 AS adam_saat, source, COALESCE(poz_no,'') AS poz_no,
+			       false AS poz_only, sort_order
+			FROM manhour_norms WHERE ortalama_adam_saat > 0
+			UNION ALL
+			SELECT 'poz:'||poz_no, 'POZ ANALİZİ', poz_no||' · '||tanim, birim, adam_saat::float8, source,
+			       poz_no, true, 0
+			FROM manhour_poz_norms WHERE poz_no = ANY($1)
+		) n ORDER BY poz_only, sort_order, imalat`, wanted)
 	if err != nil {
 		return res, nil, err
 	}
@@ -82,7 +98,8 @@ func (h *Handler) BuildEstimate(ctx context.Context, projectID uuid.UUID, p esti
 	norms := []estimate.Norm{}
 	for nrows.Next() {
 		var nm estimate.Norm
-		if err := nrows.Scan(&nm.ID, &nm.Kategori, &nm.Imalat, &nm.Birim, &nm.AdamSaat); err != nil {
+		if err := nrows.Scan(&nm.ID, &nm.Kategori, &nm.Imalat, &nm.Birim, &nm.AdamSaat,
+			&nm.Source, &nm.PozNo, &nm.PozOnly); err != nil {
 			return res, nil, err
 		}
 		norms = append(norms, nm)
@@ -102,7 +119,7 @@ func (h *Handler) BuildEstimate(ctx context.Context, projectID uuid.UUID, p esti
 			s := byID[pi.SurveyItemID]
 			it := estimate.Item{
 				ID: s.ID.String(), Kategori: cat.Name, Tanim: s.Tanim, Birim: units[s.ID],
-				Miktar: s.Miktar, Tutar: pi.Weight,
+				Miktar: s.Miktar, Tutar: pi.Weight, PozNo: pozNos[s.ID],
 			}
 			if s.WorkItemID != nil {
 				it.PozID = s.WorkItemID.String()

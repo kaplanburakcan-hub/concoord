@@ -24,13 +24,16 @@ type Norm struct {
 	Birim        *string `json:"birim"`
 	Araligi      *string `json:"araligi"`
 	OrtalamaAdSa float64 `json:"ortalama_adam_saat"`
+	Source       string  `json:"source"`
+	PozNo        *string `json:"poz_no"`
 }
 
 // ListNorms — genel verimlilik normları (kategori sırasına göre).
 func (h *Handler) ListNorms(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.db.Query(r.Context(), `
-		SELECT id, kategori, imalat_aciklamasi, birim, araligi, ortalama_adam_saat
-		FROM manhour_norms ORDER BY sort_order`)
+		SELECT id, kategori, imalat_aciklamasi, birim, araligi, ortalama_adam_saat, source, poz_no
+		FROM manhour_norms
+		ORDER BY (source <> 'kullanici'), (source <> 'firma'), sort_order, imalat_aciklamasi`)
 	if err != nil {
 		httpx.Internal(w, r)
 		return
@@ -39,7 +42,7 @@ func (h *Handler) ListNorms(w http.ResponseWriter, r *http.Request) {
 	out := []Norm{}
 	for rows.Next() {
 		var n Norm
-		if err := rows.Scan(&n.ID, &n.Kategori, &n.Imalat, &n.Birim, &n.Araligi, &n.OrtalamaAdSa); err != nil {
+		if err := rows.Scan(&n.ID, &n.Kategori, &n.Imalat, &n.Birim, &n.Araligi, &n.OrtalamaAdSa, &n.Source, &n.PozNo); err != nil {
 			httpx.Internal(w, r)
 			return
 		}

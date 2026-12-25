@@ -613,6 +613,11 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			// Verimlilik Normları — firma çapında, projeden bağımsız referans veri.
 			pr.With(mw.RequirePermission("reports.view")).Get("/manhour/norms", manhourH.ListNorms)
 			pr.With(mw.RequirePermission("reports.view")).Get("/manhour/project-history", manhourH.ListProjectHistory)
+			pr.With(mw.RequirePermission("reports.view")).Get("/manhour/poz-norms", manhourH.SearchPozNorms)
+			// Kullanıcının kendi normları; hazır kayıtlar değiştirilemez.
+			pr.With(mw.RequirePermission("schedule.edit")).Post("/manhour/norms", manhourH.CreateNorm)
+			pr.With(mw.RequirePermission("schedule.edit")).Put("/manhour/norms/{id}", manhourH.UpdateNorm)
+			pr.With(mw.RequirePermission("schedule.edit")).Delete("/manhour/norms/{id}", manhourH.DeleteNorm)
 
 			// Rol duyarlı proje dashboard'u.
 			pr.With(mw.RequirePermission("projects.view")).Get("/projects/{projectID}/dashboard", dashH.ProjectDashboard)
