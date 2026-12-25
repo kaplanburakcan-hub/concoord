@@ -96,6 +96,7 @@ func (h *Handler) ImportApplyHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	plan.Replace = r.FormValue("replace") == "true"
 	res, err := h.ApplyImport(r.Context(), pid, uid, plan)
 	switch {
 	case errors.Is(err, ErrImportInvalid):

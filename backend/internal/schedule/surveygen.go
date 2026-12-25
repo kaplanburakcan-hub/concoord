@@ -139,13 +139,6 @@ func (h *Handler) scheduleItemCount(ctx context.Context, projectID uuid.UUID) (i
 // PreviewSurveyPlan — hiçbir şey yazmadan önerilen planı döner (frontend
 // önizleme modalı için).
 func (h *Handler) PreviewSurveyPlan(ctx context.Context, projectID uuid.UUID) ([]PlannedCategory, error) {
-	n, err := h.scheduleItemCount(ctx, projectID)
-	if err != nil {
-		return nil, err
-	}
-	if n > 0 {
-		return nil, ErrScheduleNotEmpty
-	}
 	items, err := h.loadSurveyItems(ctx, projectID)
 	if err != nil {
 		return nil, err
@@ -163,7 +156,14 @@ func (h *Handler) PreviewSurveyPlan(ctx context.Context, projectID uuid.UUID) ([
 // gerçek hakedişten türetilir; atanmamışlar 'manual', %0'dan başlar.
 // Tek transaction; tüm işlem için TEK bir audit girişi (baseline dondurma
 // ile aynı ilke — kalem başına değil, işlem başına bir kayıt).
-func (h *Handler) GenerateFromSurvey(ctx context.Context, projectID, actorID uuid.UUID) ([]ItemDTO, error) {
+func (h *Handler) GenerateFromSurvey(ctx context.Context, projectID, actorID uuid.UUID, replace bool) ([]ItemDTO, error) {
+	n, err := h.scheduleItemCount(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	if n > 0 && !replace {
+		return nil, ErrScheduleNotEmpty
+	}
 	plan, err := h.PreviewSurveyPlan(ctx, projectID)
 	if err != nil {
 		return nil, err
@@ -174,6 +174,12 @@ func (h *Handler) GenerateFromSurvey(ctx context.Context, projectID, actorID uui
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+
+	if replace {
+		if _, err := clearSchedule(ctx, tx, projectID); err != nil {
+			return nil, err
+		}
+	}
 
 	itemCount := 0
 	catIDs := make([]uuid.UUID, 0, len(plan))

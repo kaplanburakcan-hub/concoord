@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../../api/client";
+import ReplaceNotice from "./ReplaceNotice";
 
 type Norm = { id: string; kategori: string; imalat: string; birim: string; adam_saat: number };
 type Link = { pred: string; dep_type: string; lag: number };
@@ -26,12 +27,13 @@ const unitOk = (item: string, norm: string) => canon(item) === canon(norm) || (c
 
 const inputCls = "rounded-md bg-beton-950 border border-beton-700 px-2 py-1 text-xs text-beton-100";
 
-export default function EstimateModal({ projectId, onClose, onApplied }: {
-  projectId: string; onClose: () => void; onApplied: () => void;
+export default function EstimateModal({ projectId, existing, onClose, onApplied }: {
+  projectId: string; existing: number; onClose: () => void; onApplied: () => void;
 }) {
   const [start, setStart] = useState("");
   const [hours, setHours] = useState("9");
   const [week, setWeek] = useState("6");
+  const [replace, setReplace] = useState(false);
   const [overrides, setOverrides] = useState<Record<string, Override>>({});
   const [est, setEst] = useState<Estimate | null>(null);
   const [stale, setStale] = useState(false);
@@ -39,7 +41,7 @@ export default function EstimateModal({ projectId, onClose, onApplied }: {
   const [err, setErr] = useState<string | null>(null);
 
   const body = () => ({
-    start_date: start, hours_per_day: Number(hours) || 9, days_per_week: Number(week), overrides,
+    start_date: start, hours_per_day: Number(hours) || 9, days_per_week: Number(week), overrides, replace,
   });
 
   async function run(path: "estimate" | "estimate/apply") {
@@ -176,13 +178,15 @@ export default function EstimateModal({ projectId, onClose, onApplied }: {
           </>
         )}
 
+        {est && <ReplaceNotice existing={existing} checked={replace} onChange={setReplace} />}
+
         <div className="mt-5 flex items-center justify-end gap-2">
           {est && stale && <span className="text-xs text-amber-400">Değişiklik var: önce yeniden hesaplayın.</span>}
           <button onClick={onClose} className="rounded-md border border-beton-700 text-beton-300 hover:bg-beton-800 px-3 py-1.5 text-sm transition">
             Vazgeç
           </button>
           <button
-            onClick={() => run("estimate/apply")} disabled={!est || stale || busy}
+            onClick={() => run("estimate/apply")} disabled={!est || stale || busy || (existing > 0 && !replace)}
             className="rounded-md bg-emniyet-500 hover:bg-emniyet-600 disabled:opacity-60 text-white-solid font-semibold px-3 py-1.5 text-sm transition"
           >
             İş Programını Oluştur

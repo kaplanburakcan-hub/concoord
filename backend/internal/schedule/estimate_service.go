@@ -19,6 +19,7 @@ type estimateReq struct {
 	HoursPerDay float64                      `json:"hours_per_day"`
 	DaysPerWeek int                          `json:"days_per_week"`
 	Overrides   map[string]estimate.Override `json:"overrides"`
+	Replace     bool                         `json:"replace"`
 }
 
 type estimateResp struct {
@@ -46,13 +47,6 @@ func (req estimateReq) params() (estimate.Params, map[string]string) {
 // BuildEstimate — keşif ve normları okuyup öngörüyü hesaplar; yazmaz.
 func (h *Handler) BuildEstimate(ctx context.Context, projectID uuid.UUID, p estimate.Params, ov map[string]estimate.Override) (estimate.Result, []estimate.Norm, error) {
 	var res estimate.Result
-	n, err := h.scheduleItemCount(ctx, projectID)
-	if err != nil {
-		return res, nil, err
-	}
-	if n > 0 {
-		return res, nil, ErrScheduleNotEmpty
-	}
 	survey, err := h.loadSurveyItems(ctx, projectID)
 	if err != nil {
 		return res, nil, err
@@ -144,33 +138,33 @@ func estimatePlan(res estimate.Result) *importer.Plan {
 	return plan
 }
 
-func (h *Handler) readEstimate(w http.ResponseWriter, r *http.Request) (uuid.UUID, estimate.Result, []estimate.Norm, bool) {
+func (h *Handler) readEstimate(w http.ResponseWriter, r *http.Request) (uuid.UUID, estimate.Result, []estimate.Norm, bool, bool) {
 	var none estimate.Result
 	pid, ok := parseID(w, r, "projectID")
 	if !ok {
-		return pid, none, nil, false
+		return pid, none, nil, false, false
 	}
 	var req estimateReq
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		httpx.ValidationFailed(w, r, map[string]string{"body": "istek çözümlenemedi"})
-		return pid, none, nil, false
+		return pid, none, nil, false, false
 	}
 	p, errs := req.params()
 	if len(errs) > 0 {
 		httpx.ValidationFailed(w, r, errs)
-		return pid, none, nil, false
+		return pid, none, nil, false, false
 	}
 	res, norms, err := h.BuildEstimate(r.Context(), pid, p, req.Overrides)
 	if err != nil {
 		writeErr(w, r, err)
-		return pid, none, nil, false
+		return pid, none, nil, false, false
 	}
-	return pid, res, norms, true
+	return pid, res, norms, req.Replace, true
 }
 
 // POST /projects/{projectID}/schedule/estimate — yazmaz.
 func (h *Handler) EstimateHTTP(w http.ResponseWriter, r *http.Request) {
-	_, res, norms, ok := h.readEstimate(w, r)
+	_, res, norms, _, ok := h.readEstimate(w, r)
 	if !ok {
 		return
 	}
@@ -180,7 +174,7 @@ func (h *Handler) EstimateHTTP(w http.ResponseWriter, r *http.Request) {
 // POST /projects/{projectID}/schedule/estimate/apply — aynı girdilerle
 // yeniden hesaplayıp yazar.
 func (h *Handler) EstimateApplyHTTP(w http.ResponseWriter, r *http.Request) {
-	pid, res, _, ok := h.readEstimate(w, r)
+	pid, res, _, replace, ok := h.readEstimate(w, r)
 	if !ok {
 		return
 	}
@@ -188,7 +182,9 @@ func (h *Handler) EstimateApplyHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out, err := h.ApplyImport(r.Context(), pid, uid, estimatePlan(res))
+	plan := estimatePlan(res)
+	plan.Replace = replace
+	out, err := h.ApplyImport(r.Context(), pid, uid, plan)
 	if errors.Is(err, ErrImportEmpty) {
 		httpx.Error(w, r, http.StatusUnprocessableEntity, httpx.CodeValidation, err.Error(), nil)
 		return

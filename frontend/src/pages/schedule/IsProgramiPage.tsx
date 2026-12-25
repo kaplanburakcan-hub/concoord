@@ -8,6 +8,7 @@ import { api, apiUpload } from "../../api/client";
 import { useProjects } from "../ProjectContext";
 import { useAuth } from "../../auth/AuthContext";
 import EstimateModal from "./EstimateModal";
+import ReplaceNotice from "./ReplaceNotice";
 
 // IsProgramiPage — rota /proje/is-programi. Blok 2 Aşama 1 (WBS + Gantt).
 // Fiziksel ilerleme elle girilmez (progress_source='derived' kalemlerde):
@@ -62,6 +63,8 @@ export default function IsProgramiPage() {
   const [surveyBusy, setSurveyBusy] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [estimateOpen, setEstimateOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [surveyReplace, setSurveyReplace] = useState(false);
 
   useEffect(() => {
     load();
@@ -122,6 +125,7 @@ export default function IsProgramiPage() {
   async function openSurveyPreview() {
     if (!current?.id) return;
     setSurveyErr(null);
+    setSurveyReplace(false);
     try {
       const r = await api<{ categories: SurveyPlanCategory[] }>(`/projects/${current.id}/schedule/survey-preview`, { projectId: current.id });
       setSurveyPlan(r.categories);
@@ -134,7 +138,7 @@ export default function IsProgramiPage() {
     if (!current?.id) return;
     setSurveyBusy(true);
     try {
-      await api(`/projects/${current.id}/schedule/generate-from-survey`, { method: "POST", projectId: current.id });
+      await api(`/projects/${current.id}/schedule/generate-from-survey${surveyReplace ? "?replace=true" : ""}`, { method: "POST", projectId: current.id });
       setSurveyPlan(null);
       await load();
     } catch (e: any) {
@@ -182,7 +186,7 @@ export default function IsProgramiPage() {
               {freezing ? "Dondruluyor…" : "Revizyonu Dondur"}
             </button>
           )}
-          {canEdit && items.length === 0 && (
+          {canEdit && (
             <button
               onClick={openSurveyPreview}
               className="rounded-md border border-emniyet-500/50 text-emniyet-400 hover:bg-emniyet-500/10 px-3 py-1.5 text-xs font-semibold transition"
@@ -190,7 +194,7 @@ export default function IsProgramiPage() {
               Keşiften Otomatik Oluştur
             </button>
           )}
-          {canEdit && items.length === 0 && (
+          {canEdit && (
             <button
               onClick={() => setEstimateOpen(true)}
               className="rounded-md border border-emniyet-500/50 text-emniyet-400 hover:bg-emniyet-500/10 px-3 py-1.5 text-xs font-semibold transition"
@@ -198,12 +202,20 @@ export default function IsProgramiPage() {
               Süreli Öngörü
             </button>
           )}
-          {canEdit && items.length === 0 && (
+          {canEdit && (
             <button
               onClick={() => setImportOpen(true)}
               className="rounded-md border border-emniyet-500/50 text-emniyet-400 hover:bg-emniyet-500/10 px-3 py-1.5 text-xs font-semibold transition"
             >
               Excel'den İçe Aktar
+            </button>
+          )}
+          {canEdit && items.length > 0 && (
+            <button
+              onClick={() => setDeleteOpen(true)}
+              className="rounded-md border border-red-500/50 text-red-400 hover:bg-red-500/10 px-3 py-1.5 text-xs font-semibold transition"
+            >
+              Programı Sil
             </button>
           )}
           {canEdit && (
@@ -297,13 +309,23 @@ export default function IsProgramiPage() {
       {surveyPlan && (
         <SurveyGenModal
           categories={surveyPlan} busy={surveyBusy}
+          existing={items.length} replace={surveyReplace} onReplace={setSurveyReplace}
           onClose={() => setSurveyPlan(null)}
           onConfirm={confirmSurveyGenerate}
+        />
+      )}
+      {deleteOpen && (
+        <DeleteScheduleModal
+          projectId={current.id}
+          count={items.length}
+          onClose={() => setDeleteOpen(false)}
+          onDeleted={() => { setDeleteOpen(false); load(); }}
         />
       )}
       {estimateOpen && (
         <EstimateModal
           projectId={current.id}
+          existing={items.length}
           onClose={() => setEstimateOpen(false)}
           onApplied={() => { setEstimateOpen(false); load(); }}
         />
@@ -311,6 +333,7 @@ export default function IsProgramiPage() {
       {importOpen && (
         <ExcelImportModal
           projectId={current.id}
+          existing={items.length}
           onClose={() => setImportOpen(false)}
           onApplied={() => { setImportOpen(false); load(); }}
         />
@@ -323,8 +346,9 @@ export default function IsProgramiPage() {
 // Keşiften otomatik WBS oluşturma — önizleme modalı
 // ---------------------------------------------------------------------------
 
-function SurveyGenModal({ categories, busy, onClose, onConfirm }: {
-  categories: SurveyPlanCategory[]; busy: boolean; onClose: () => void; onConfirm: () => void;
+function SurveyGenModal({ categories, busy, existing, replace, onReplace, onClose, onConfirm }: {
+  categories: SurveyPlanCategory[]; busy: boolean; existing: number; replace: boolean;
+  onReplace: (v: boolean) => void; onClose: () => void; onConfirm: () => void;
 }) {
   const itemCount = categories.reduce((s, c) => s + c.items.length, 0);
   const derivedCount = categories.reduce((s, c) => s + c.items.filter((i) => i.work_item_id).length, 0);
@@ -361,12 +385,13 @@ function SurveyGenModal({ categories, busy, onClose, onConfirm }: {
         </div>
 
         <p className="mt-4 text-xs text-beton-500">Toplam: <span className="font-mono">{grandTotal.toLocaleString("tr-TR")}</span></p>
+        <ReplaceNotice existing={existing} checked={replace} onChange={onReplace} />
 
         <div className="mt-5 flex justify-end gap-2">
           <button onClick={onClose} className="rounded-md border border-beton-700 text-beton-300 hover:bg-beton-800 px-3 py-1.5 text-sm transition">
             Vazgeç
           </button>
-          <button onClick={onConfirm} disabled={busy}
+          <button onClick={onConfirm} disabled={busy || (existing > 0 && !replace)}
             className="rounded-md bg-emniyet-500 hover:bg-emniyet-600 disabled:opacity-60 text-white-solid font-semibold px-3 py-1.5 text-sm transition">
             {busy ? "Oluşturuluyor…" : "Oluştur"}
           </button>
@@ -951,12 +976,13 @@ type ImportSummary = {
 type ImportPreview = { plan: { issues: ImportIssue[]; summary: ImportSummary }; can_apply: boolean };
 type ImportResult = { phases: number; activities: number; logic_links: number; resource_links: number };
 
-function ExcelImportModal({ projectId, onClose, onApplied }: {
-  projectId: string; onClose: () => void; onApplied: () => void;
+function ExcelImportModal({ projectId, existing, onClose, onApplied }: {
+  projectId: string; existing: number; onClose: () => void; onApplied: () => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [sokum, setSokum] = useState("");
   const [yer, setYer] = useState("");
+  const [replace, setReplace] = useState(false);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -966,6 +992,7 @@ function ExcelImportModal({ projectId, onClose, onApplied }: {
     fd.append("file", file as File);
     if (sokum.trim()) fd.append("sokum_gun", sokum.trim());
     if (yer) fd.append("yer_teslimi", yer);
+    if (replace) fd.append("replace", "true");
     return fd;
   }
 
@@ -1004,7 +1031,7 @@ function ExcelImportModal({ projectId, onClose, onApplied }: {
 
   const s = preview?.plan.summary;
   const issues = preview?.plan.issues ?? [];
-  const canSave = !!preview?.can_apply && !!yer && !busy;
+  const canSave = !!preview?.can_apply && !!yer && !busy && (existing === 0 || replace);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={onClose}>
@@ -1012,7 +1039,6 @@ function ExcelImportModal({ projectId, onClose, onApplied }: {
         <h2 className="font-display text-lg font-bold text-beton-100">Excel'den İş Programı İçe Aktar</h2>
         <p className="mt-1 text-xs text-beton-400">
           "İş Programı" sayfalı dosya (R4 biçimi). Önce önizleme yapılır; hata yoksa ve yer teslimi tarihi girilmişse kaydedilir.
-          Kayıt yalnızca iş programı boşken yapılabilir.
         </p>
 
         <div className="mt-4 space-y-3">
@@ -1080,6 +1106,8 @@ function ExcelImportModal({ projectId, onClose, onApplied }: {
           </div>
         )}
 
+        <ReplaceNotice existing={existing} checked={replace} onChange={setReplace} />
+
         <div className="mt-5 flex justify-end gap-2">
           <button onClick={onClose} className="rounded-md border border-beton-700 text-beton-300 hover:bg-beton-800 px-3 py-1.5 text-sm transition">
             Vazgeç
@@ -1089,6 +1117,56 @@ function ExcelImportModal({ projectId, onClose, onApplied }: {
             className="rounded-md bg-emniyet-500 hover:bg-emniyet-600 disabled:opacity-60 text-white-solid font-semibold px-3 py-1.5 text-sm transition"
           >
             {busy && preview ? "Kaydediliyor…" : "Kaydet"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Toplu silme
+// ---------------------------------------------------------------------------
+
+function DeleteScheduleModal({ projectId, count, onClose, onDeleted }: {
+  projectId: string; count: number; onClose: () => void; onDeleted: () => void;
+}) {
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function run() {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api(`/projects/${projectId}/schedule`, { method: "DELETE", projectId });
+      onDeleted();
+    } catch (e: any) {
+      setErr(e?.api?.message || "Silinemedi.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="w-full max-w-md rounded-xl border border-beton-700 bg-beton-900 p-5" onClick={(e) => e.stopPropagation()}>
+        <h2 className="font-display text-lg font-bold text-beton-100">İş Programını Sil</h2>
+        <p className="mt-2 text-sm text-beton-300">
+          Bu projedeki {count} iş programı kaleminin tamamı, bağlantıları ve elle girilen ilerlemeleriyle birlikte silinecek.
+          Dondurulmuş revizyonlar korunur. Ekrandan geri alınamaz.
+        </p>
+        <label className="mt-3 flex items-start gap-2 text-xs text-beton-200">
+          <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5" />
+          Tüm iş programını silmek istiyorum.
+        </label>
+        {err && <p className="mt-2 text-xs text-red-400">{err}</p>}
+        <div className="mt-5 flex justify-end gap-2">
+          <button onClick={onClose} className="rounded-md border border-beton-700 text-beton-300 hover:bg-beton-800 px-3 py-1.5 text-sm transition">
+            Vazgeç
+          </button>
+          <button onClick={run} disabled={!confirmed || busy}
+            className="rounded-md bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white-solid font-semibold px-3 py-1.5 text-sm transition">
+            {busy ? "Siliniyor…" : "Sil"}
           </button>
         </div>
       </div>

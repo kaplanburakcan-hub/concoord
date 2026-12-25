@@ -327,7 +327,7 @@ func (h *Handler) GenerateFromSurveyHTTP(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	items, err := h.GenerateFromSurvey(r.Context(), pid, uid)
+	items, err := h.GenerateFromSurvey(r.Context(), pid, uid, r.URL.Query().Get("replace") == "true")
 	if err != nil {
 		writeErr(w, r, err)
 		return

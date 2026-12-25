@@ -92,6 +92,8 @@ type Summary struct {
 }
 
 type Plan struct {
+	// Replace — mevcut iş programı aynı işlemde silinip yerine yazılır.
+	Replace bool `json:"-"`
 	// Source — audit kaydındaki kaynak; boşsa Excel içe aktarma.
 	Source     string     `json:"-"`
 	Activities []Activity `json:"activities"`

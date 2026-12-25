@@ -97,7 +97,7 @@ func (h *Handler) ListDependencies(ctx context.Context, projectID uuid.UUID) ([]
 		SELECT sd.predecessor_id, sd.successor_id, sd.dep_type, sd.lag_days, sd.link_kind
 		FROM schedule_dependencies sd
 		JOIN schedule_items si ON si.id = sd.predecessor_id
-		WHERE si.project_id = $1`, projectID)
+		WHERE si.project_id = $1 AND si.deleted_at IS NULL`, projectID)
 	if err != nil {
 		return nil, err
 	}

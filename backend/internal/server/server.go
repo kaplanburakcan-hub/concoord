@@ -842,6 +842,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			pr.Use(mw.Authenticate)
 
 			pr.With(mw.RequirePermission("schedule.view")).Get("/projects/{projectID}/schedule", scheduleH.ListSchedule)
+			pr.With(mw.RequirePermission("schedule.edit")).Delete("/projects/{projectID}/schedule", scheduleH.DeleteScheduleHTTP)
 			pr.With(mw.RequirePermission("schedule.edit")).Post("/projects/{projectID}/schedule/items", scheduleH.CreateItemHTTP)
 			pr.With(mw.RequirePermission("schedule.edit")).Patch("/schedule/items/{itemId}", scheduleH.UpdateItemHTTP)
 			pr.With(mw.RequirePermission("schedule.edit")).Delete("/schedule/items/{itemId}", scheduleH.DeleteItemHTTP)

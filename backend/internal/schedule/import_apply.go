@@ -32,7 +32,7 @@ type ImportResult struct {
 
 // ApplyImport — doğrulanmış planı iş programına yazar. Kurallar:
 //   - plan hata içermemeli (önizlemede can_apply=true);
-//   - proje için zaten bir iş programı kalemi olmamalı (ErrScheduleNotEmpty);
+//   - mevcut iş programı varsa plan.Replace gerekir (yoksa ErrScheduleNotEmpty);
 //   - faz kökleri "FAZ-nn", faaliyetler R4 kodunu WBS kodu olarak alır;
 //   - tüm yazma tek transaction'da; tek audit kaydı (kalem başına değil).
 //
@@ -50,7 +50,7 @@ func (h *Handler) ApplyImport(ctx context.Context, projectID, actorID uuid.UUID,
 	if err != nil {
 		return res, err
 	}
-	if n > 0 {
+	if n > 0 && !plan.Replace {
 		return res, ErrScheduleNotEmpty
 	}
 
@@ -82,6 +82,13 @@ func (h *Handler) ApplyImport(ctx context.Context, projectID, actorID uuid.UUID,
 		return res, err
 	}
 	defer tx.Rollback(ctx)
+
+	var removed int64
+	if plan.Replace {
+		if removed, err = clearSchedule(ctx, tx, projectID); err != nil {
+			return res, err
+		}
+	}
 
 	phaseID := map[string]uuid.UUID{}
 	for i, name := range phaseOrder {
@@ -180,7 +187,7 @@ func (h *Handler) ApplyImport(ctx context.Context, projectID, actorID uuid.UUID,
 	if err := h.rec.RecordTx(ctx, tx, audit.Entry{
 		ActorID: actorID.String(), Entity: "schedule_items", EntityID: projectID.String(), Action: audit.ActionInsert,
 		After: map[string]any{
-			"kaynak": source, "faz": res.Phases, "faaliyet": res.Activities,
+			"kaynak": source, "silinen_kalem": removed, "faz": res.Phases, "faaliyet": res.Activities,
 			"mantik_baglantisi": res.LogicLinks, "kaynak_baglantisi": res.ResourceLinks,
 		},
 		IP: m.IP, ReqID: m.ReqID,
