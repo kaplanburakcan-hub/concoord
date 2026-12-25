@@ -36,8 +36,8 @@ type ImportResult struct {
 //   - faz kökleri "FAZ-nn", faaliyetler R4 kodunu WBS kodu olarak alır;
 //   - tüm yazma tek transaction'da; tek audit kaydı (kalem başına değil).
 //
-// Tarihler dosyadaki değerlerle yazılır; proje yer teslimine göre kaydırma
-// bu adımda YAPILMAZ.
+// Planlanan tarihler hem planned_* hem baseline_* alanlarına yazılır: arayüz,
+// Gantt ve S-eğrisi baseline_* okur. Kaydırma ayrıştırıcıda yapılır.
 func (h *Handler) ApplyImport(ctx context.Context, projectID, actorID uuid.UUID, plan *importer.Plan) (ImportResult, error) {
 	var res ImportResult
 	if plan.Summary.Errors > 0 {
@@ -108,10 +108,12 @@ func (h *Handler) ApplyImport(ctx context.Context, projectID, actorID uuid.UUID,
 			INSERT INTO schedule_items (
 				project_id, parent_id, wbs_code, name, sort_order, weight, progress_source,
 				source_code, activity_type, team, quantity, unit, base_productivity,
-				crew_size, duration_days, planned_start, planned_finish)
+				crew_size, duration_days, planned_start, planned_finish,
+				baseline_start, baseline_finish)
 			VALUES ($1,$2,$3,$4,$5,$6,'manual',
 				$3, NULLIF($7,''), NULLIF($8,''), $9, NULLIF($10,''), $11,
-				$12, $13, NULLIF($14,'')::date, NULLIF($15,'')::date)
+				$12, $13, NULLIF($14,'')::date, NULLIF($15,'')::date,
+				NULLIF($14,'')::date, NULLIF($15,'')::date)
 			RETURNING id`,
 			projectID, parent, a.Code, a.Name, i, costOf(a),
 			a.Type, a.Team, a.Quantity, a.Unit, a.Productivity,
@@ -121,6 +123,20 @@ func (h *Handler) ApplyImport(ctx context.Context, projectID, actorID uuid.UUID,
 		}
 		actID[a.Code] = id
 		res.Activities++
+	}
+
+	// Faz satırları alt faaliyetlerin en erken başlangıç ve en geç bitişini alır.
+	if _, err := tx.Exec(ctx, `
+		UPDATE schedule_items p SET
+			planned_start = c.s, planned_finish = c.f, baseline_start = c.s, baseline_finish = c.f
+		FROM (
+			SELECT parent_id, min(planned_start) AS s, max(planned_finish) AS f
+			FROM schedule_items WHERE project_id = $1 AND parent_id IS NOT NULL AND deleted_at IS NULL
+			GROUP BY parent_id
+		) c
+		WHERE p.id = c.parent_id`, projectID,
+	); err != nil {
+		return res, err
 	}
 
 	for _, a := range plan.Activities {

@@ -96,6 +96,19 @@ func TestApplyImportWritesTreeAndLinks(t *testing.T) {
 		t.Fatalf("IZA faz altında ve 2027-01-10 başlamalı: faz=%v tarih=%s", parentIsPhase, start)
 	}
 
+	// Arayüz/Gantt baseline_* okur: faaliyet ve faz tarihleri orada da dolu olmalı.
+	var bs, bf, phaseStart string
+	if err := pool.QueryRow(ctx, `
+		SELECT to_char(s.baseline_start,'YYYY-MM-DD'), to_char(s.baseline_finish,'YYYY-MM-DD'),
+		       to_char(p.baseline_start,'YYYY-MM-DD')
+		FROM schedule_items s JOIN schedule_items p ON p.id = s.parent_id
+		WHERE s.project_id=$1 AND s.wbs_code='IZA'`, projectID).Scan(&bs, &bf, &phaseStart); err != nil {
+		t.Fatal(err)
+	}
+	if bs != "2027-01-10" || bf != "2027-01-12" || phaseStart != "2027-01-05" {
+		t.Fatalf("baseline tarihleri yazılmalı: %s %s faz=%s", bs, bf, phaseStart)
+	}
+
 	var lag int
 	var depType, kind string
 	if err := pool.QueryRow(ctx, `
