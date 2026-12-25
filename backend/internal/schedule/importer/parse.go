@@ -70,6 +70,8 @@ type Activity struct {
 	Type          string   `json:"type,omitempty"`
 	Cost          *float64 `json:"cost,omitempty"`
 	Links         []Link   `json:"links"`
+	// PozID — keşiften üretilen faaliyet bir poza bağlıysa (ilerleme hakedişten).
+	PozID string `json:"-"`
 }
 
 type Issue struct {
@@ -90,6 +92,8 @@ type Summary struct {
 }
 
 type Plan struct {
+	// Source — audit kaydındaki kaynak; boşsa Excel içe aktarma.
+	Source     string     `json:"-"`
 	Activities []Activity `json:"activities"`
 	Issues     []Issue    `json:"issues"`
 	Summary    Summary    `json:"summary"`

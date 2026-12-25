@@ -7,6 +7,7 @@ import {
 import { api, apiUpload } from "../../api/client";
 import { useProjects } from "../ProjectContext";
 import { useAuth } from "../../auth/AuthContext";
+import EstimateModal from "./EstimateModal";
 
 // IsProgramiPage — rota /proje/is-programi. Blok 2 Aşama 1 (WBS + Gantt).
 // Fiziksel ilerleme elle girilmez (progress_source='derived' kalemlerde):
@@ -60,6 +61,7 @@ export default function IsProgramiPage() {
   const [surveyErr, setSurveyErr] = useState<string | null>(null);
   const [surveyBusy, setSurveyBusy] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [estimateOpen, setEstimateOpen] = useState(false);
 
   useEffect(() => {
     load();
@@ -190,6 +192,14 @@ export default function IsProgramiPage() {
           )}
           {canEdit && items.length === 0 && (
             <button
+              onClick={() => setEstimateOpen(true)}
+              className="rounded-md border border-emniyet-500/50 text-emniyet-400 hover:bg-emniyet-500/10 px-3 py-1.5 text-xs font-semibold transition"
+            >
+              Süreli Öngörü
+            </button>
+          )}
+          {canEdit && items.length === 0 && (
+            <button
               onClick={() => setImportOpen(true)}
               className="rounded-md border border-emniyet-500/50 text-emniyet-400 hover:bg-emniyet-500/10 px-3 py-1.5 text-xs font-semibold transition"
             >
@@ -289,6 +299,13 @@ export default function IsProgramiPage() {
           categories={surveyPlan} busy={surveyBusy}
           onClose={() => setSurveyPlan(null)}
           onConfirm={confirmSurveyGenerate}
+        />
+      )}
+      {estimateOpen && (
+        <EstimateModal
+          projectId={current.id}
+          onClose={() => setEstimateOpen(false)}
+          onApplied={() => { setEstimateOpen(false); load(); }}
         />
       )}
       {importOpen && (

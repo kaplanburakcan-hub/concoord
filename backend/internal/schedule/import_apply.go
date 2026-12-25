@@ -110,16 +110,24 @@ func (h *Handler) ApplyImport(ctx context.Context, projectID, actorID uuid.UUID,
 				source_code, activity_type, team, quantity, unit, base_productivity,
 				crew_size, duration_days, planned_start, planned_finish,
 				baseline_start, baseline_finish)
-			VALUES ($1,$2,$3,$4,$5,$6,'manual',
+			VALUES ($1,$2,$3,$4,$5,$6,$16,
 				$3, NULLIF($7,''), NULLIF($8,''), $9, NULLIF($10,''), $11,
 				$12, $13, NULLIF($14,'')::date, NULLIF($15,'')::date,
 				NULLIF($14,'')::date, NULLIF($15,'')::date)
 			RETURNING id`,
 			projectID, parent, a.Code, a.Name, i, costOf(a),
 			a.Type, a.Team, a.Quantity, a.Unit, a.Productivity,
-			a.CrewSize, a.DurationDays, a.PlannedStart, a.PlannedFinish,
+			a.CrewSize, a.DurationDays, a.PlannedStart, a.PlannedFinish, progressSource(a),
 		).Scan(&id); err != nil {
 			return res, mapImportErr(err)
+		}
+		if a.PozID != "" {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO schedule_item_pozlar (schedule_item_id, poz_id) VALUES ($1,$2)
+				ON CONFLICT DO NOTHING`, id, a.PozID,
+			); err != nil {
+				return res, err
+			}
 		}
 		actID[a.Code] = id
 		res.Activities++
@@ -164,11 +172,15 @@ func (h *Handler) ApplyImport(ctx context.Context, projectID, actorID uuid.UUID,
 		}
 	}
 
+	source := plan.Source
+	if source == "" {
+		source = "excel_ice_aktarma"
+	}
 	m := audit.MetaFrom(ctx)
 	if err := h.rec.RecordTx(ctx, tx, audit.Entry{
 		ActorID: actorID.String(), Entity: "schedule_items", EntityID: projectID.String(), Action: audit.ActionInsert,
 		After: map[string]any{
-			"kaynak": "excel_ice_aktarma", "faz": res.Phases, "faaliyet": res.Activities,
+			"kaynak": source, "faz": res.Phases, "faaliyet": res.Activities,
 			"mantik_baglantisi": res.LogicLinks, "kaynak_baglantisi": res.ResourceLinks,
 		},
 		IP: m.IP, ReqID: m.ReqID,
@@ -180,6 +192,13 @@ func (h *Handler) ApplyImport(ctx context.Context, projectID, actorID uuid.UUID,
 		return res, err
 	}
 	return res, nil
+}
+
+func progressSource(a importer.Activity) string {
+	if a.PozID != "" {
+		return "derived"
+	}
+	return "manual"
 }
 
 func costOf(a importer.Activity) float64 {
