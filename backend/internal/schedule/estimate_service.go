@@ -84,7 +84,7 @@ func (h *Handler) BuildEstimate(ctx context.Context, projectID uuid.UUID, p esti
 		SELECT id, kategori, imalat, birim, adam_saat, source, poz_no, poz_only FROM (
 			SELECT id::text AS id, kategori, imalat_aciklamasi AS imalat, COALESCE(birim,'') AS birim,
 			       ortalama_adam_saat::float8 AS adam_saat, source, COALESCE(poz_no,'') AS poz_no,
-			       false AS poz_only, sort_order
+			       (source = 'kullanici' AND kategori LIKE 'PROJE %') AS poz_only, sort_order
 			FROM manhour_norms WHERE ortalama_adam_saat > 0
 			UNION ALL
 			SELECT 'poz:'||poz_no, 'POZ ANALİZİ', poz_no||' · '||tanim, birim, adam_saat::float8, source,

@@ -108,6 +108,9 @@ const (
 	minCrew    = 2
 	maxCrew    = 40
 	maxDays    = 3650
+
+	// projeMinScore — proje normunun poz koduna ek olarak istediği ad benzerliği.
+	projeMinScore = 0.8
 )
 
 // ---------------------------------------------------------------------------
@@ -217,17 +220,30 @@ func matchPoz(it Item, norms []Norm) (Norm, bool) {
 	want := strings.TrimSpace(it.PozNo)
 	var best Norm
 	found := false
+	var proje Norm
+	projeScore := 0.0
 	for _, n := range norms {
 		if want == "" || strings.TrimSpace(n.PozNo) != want || unitFactor(it.Birim, n.Birim) == 0 {
 			continue
 		}
 		// Ada göre kütüphane normları birkaç pozun özetidir; asıl poz kaydı tercih edilir.
-		if n.Source == "kullanici" {
+		if n.Source == "kullanici" && !n.PozOnly {
 			return n, true
+		}
+		if n.Source == "kullanici" {
+			// Proje normu: keşif kodları farklı kalemlerde tekrar edebildiği için
+			// ad da tutmalı; aynı kodda adı en yakın olan seçilir.
+			if s := score(stems(it.Tanim), stems(n.Imalat)); s >= projeMinScore && s > projeScore {
+				proje, projeScore = n, s
+			}
+			continue
 		}
 		if n.PozOnly {
 			best, found = n, true
 		}
+	}
+	if projeScore > 0 {
+		return proje, true
 	}
 	return best, found
 }
