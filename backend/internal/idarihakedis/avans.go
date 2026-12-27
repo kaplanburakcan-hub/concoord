@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ipks/ipks/backend/internal/httpx"
@@ -191,7 +192,30 @@ func (h *Handler) SaveAvans(w http.ResponseWriter, r *http.Request) {
 	args := []any{pid, aciklama, req.AvansTarihi, req.Tutar, req.KdvPct, req.StopajPct, net,
 		req.KesintiSekli, req.KesintiOrani, req.TaksitSayisi, req.TaksitTutari,
 		req.KesintiAciklamasi, strings.TrimSpace(req.FaturaNo), req.GelenOdemeTarihi}
+	if err := avansKilidi(r.Context(), tx, pid); err != nil {
+		httpx.Internal(w, r)
+		return
+	}
 	if update {
+		// Avans tutarı, hakedişlerde kesilmiş toplamın altına indirilemez.
+		aid := uuid.MustParse(id)
+		diger, kesilen, err := avansToplamlari(r.Context(), tx, pid, aid, uuid.Nil)
+		if err != nil {
+			httpx.Internal(w, r)
+			return
+		}
+		var eski float64
+		err = tx.QueryRow(r.Context(), `SELECT tutar::float8 FROM idari_avanslar
+			WHERE id=$1 AND project_id=$2 AND deleted_at IS NULL`, aid, pid).Scan(&eski)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			httpx.Internal(w, r)
+			return
+		}
+		if req.Tutar < eski && diger+req.Tutar+kurusPayi < kesilen {
+			httpx.Error(w, r, http.StatusBadRequest, httpx.CodeValidation, fmt.Sprintf(
+				"Hakedişlerde %s TL avans kesildi; bu avans en az %s TL olmalı.", tl(kesilen), tl(kesilen-diger)), nil)
+			return
+		}
 		ct, err := tx.Exec(r.Context(), `
 			UPDATE idari_avanslar SET aciklama=$2, avans_tarihi=NULLIF($3,'')::date, tutar=$4,
 				kdv_pct=$5, stopaj_pct=$6, net_tutar=$7, kesinti_sekli=$8, kesinti_orani=NULLIF($9::numeric,0),
@@ -268,6 +292,10 @@ func (h *Handler) DeleteAvans(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 
+	if err := avansKilidi(r.Context(), tx, pid); err != nil {
+		httpx.Internal(w, r)
+		return
+	}
 	var got string
 	err = tx.QueryRow(r.Context(), `UPDATE idari_avanslar SET deleted_at=now()
 		WHERE id=$1 AND project_id=$2 AND deleted_at IS NULL RETURNING id::text`, id, pid).Scan(&got)
@@ -277,6 +305,18 @@ func (h *Handler) DeleteAvans(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		httpx.Internal(w, r)
+		return
+	}
+	// Kalan avanslar, hakedişlerde kesilmiş toplamı karşılamalı.
+	avansTop, kesilen, err := avansToplamlari(r.Context(), tx, pid, uuid.Nil, uuid.Nil)
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	if kesilen > avansTop+kurusPayi {
+		httpx.Error(w, r, http.StatusConflict, httpx.CodeConflict, fmt.Sprintf(
+			"Silinemiyor: hakedişlerde %s TL avans kesildi, kalan avanslar %s TL. Önce hakedişlerdeki mahsubu düzeltin.",
+			tl(kesilen), tl(avansTop)), nil)
 		return
 	}
 	if _, err := tx.Exec(r.Context(),

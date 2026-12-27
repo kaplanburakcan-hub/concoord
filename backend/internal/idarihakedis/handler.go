@@ -279,6 +279,20 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 
+	if err := avansKilidi(r.Context(), tx, pid); err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	avansTop, kesilen, err := avansToplamlari(r.Context(), tx, pid, uuid.Nil, uuid.Nil)
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	if msg := mahsupHatasi(avansKesintisi(req.Kesintiler), 0, avansTop, kesilen); msg != "" {
+		httpx.Error(w, r, http.StatusBadRequest, httpx.CodeValidation, msg, nil)
+		return
+	}
+
 	var id uuid.UUID
 	if err := tx.QueryRow(r.Context(), `
 		INSERT INTO idari_hakedisler
@@ -393,6 +407,20 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 
+	if err := avansKilidi(r.Context(), tx, pid); err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	avansTop, kesilen, err := avansToplamlari(r.Context(), tx, pid, uuid.Nil, id)
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	if msg := mahsupHatasi(avansKesintisi(req.Kesintiler), avansKesintisi(normalizeKesintiler(storedKal)), avansTop, kesilen); msg != "" {
+		httpx.Error(w, r, http.StatusBadRequest, httpx.CodeValidation, msg, nil)
+		return
+	}
+
 	ct, err := tx.Exec(r.Context(), `
 		UPDATE idari_hakedisler SET
 			aciklama=$3, hakedis_tarihi=NULLIF($4,'')::date,
@@ -494,6 +522,10 @@ func (h *Handler) Restore(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 
+	if err := avansKilidi(r.Context(), tx, pid); err != nil {
+		httpx.Internal(w, r)
+		return
+	}
 	var aciklama string
 	var tutar float64
 	var gelen *string
@@ -512,6 +544,17 @@ func (h *Handler) Restore(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		httpx.Internal(w, r)
+		return
+	}
+	// Silinen hakedişin mahsubu geri gelince toplam, avansı aşmamalı.
+	avansTop, kesilen, err := avansToplamlari(r.Context(), tx, pid, uuid.Nil, uuid.Nil)
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	if kesilen > avansTop+kurusPayi {
+		httpx.Error(w, r, http.StatusConflict, httpx.CodeConflict,
+			"Geri alınamıyor: bu hakedişteki avans mahsubu ile toplam kesinti avans tutarını aşıyor.", nil)
 		return
 	}
 	if g := strDeref(gelen); g != "" {

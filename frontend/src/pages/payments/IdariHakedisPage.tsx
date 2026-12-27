@@ -156,7 +156,7 @@ function bosForm(donemNo: number | undefined, oncekiToplam: number | undefined, 
 // Oranlı kalemlerin tutarı baz × oran / 100 (E = bu hakediş tutarı, F = KDV).
 function efektifKesintiler(ks: KesintiKalem[], std: StdKalem[], e: number, fKdv: number, avanslar: KalanAvans[]): KesintiKalem[] {
   return ks.map((k) => {
-    if (k.kod === "AVANS" && k.avans_oto) return { ...k, tutar: mahsupOnerisi(avanslar, e) };
+    if (k.kod === "AVANS" && k.avans_oto) return { ...k, tutar: mahsupOnerisi(avanslar, e + fKdv) };
     const s = std.find((x) => x.kod === k.kod);
     if (!s || s.baz === "" || k.oran_pct == null) return k;
     return { ...k, tutar: round2((s.baz === "F" ? fKdv : e) * k.oran_pct / 100) };
@@ -214,6 +214,7 @@ function HakedisForm({
   }, [a, b, d, kdvPct, f.kesintiler, std, avanslar]);
   const kalanAvans = avanslar.reduce((s, x) => s + x.kalan, 0);
   const planliAvans = avanslar.filter((x) => x.kalan > 0);
+  const [kirpildi, setKirpildi] = useState(false); // elle girilen mahsup kalana indirildi
 
   async function submit() {
     setSaving(true);
@@ -339,7 +340,13 @@ function HakedisForm({
                     value={k.tutar_txt ?? (kesintiler[i].tutar ? fmt(kesintiler[i].tutar) : "")} placeholder="0,00" inputMode="decimal"
                     title={hesapli ? "Oran × baz olarak otomatik hesaplanır" : undefined}
                     onChange={(e) => setKesinti(i, { tutar_txt: e.target.value, tutar: parseFmt(e.target.value), avans_oto: false }, `k:${i}:tutar`)}
-                    onBlur={() => { if (k.tutar_txt !== undefined) setKesinti(i, { tutar_txt: undefined }, `k:${i}:tutar`); }}
+                    onBlur={() => {
+                      if (k.tutar_txt === undefined) return;
+                      // Avans iadesi avansı aşamaz: fazlası kalan tutara indirilir.
+                      const fazla = k.kod === "AVANS" && k.tutar > kalanAvans + 0.005;
+                      if (k.kod === "AVANS") setKirpildi(fazla);
+                      setKesinti(i, { tutar_txt: undefined, ...(fazla ? { tutar: round2(kalanAvans) } : {}) }, `k:${i}:tutar`);
+                    }}
                     className={`${inpBase} w-36 text-right font-mono py-1`} />
                   {canEdit && (k.kilitli ? (
                     <span className="w-5" />
@@ -348,11 +355,12 @@ function HakedisForm({
                       className="text-beton-600 hover:text-red-400 w-5 text-sm">✕</button>
                   ))}
                 </div>
-                {k.kod === "AVANS" && avanslar.length > 0 && (
+                {k.kod === "AVANS" && (avanslar.length > 0 || kesintiler[i].tutar !== 0) && (
                   <div className="ml-7 mt-0.5 mb-1 text-[11px] text-beton-500 flex flex-wrap gap-x-3 gap-y-0.5">
                     <span>Bu hakedişten önce kalan avans: {fmt(kalanAvans)} TL</span>
                     {planliAvans.map((x) => <span key={x.id}>No {x.avans_no}: {kesintiMetni(x)}</span>)}
-                    {kesintiler[i].tutar > kalanAvans + 0.005 && <span className="text-amber-400">Kesinti kalan avanstan fazla.</span>}
+                    {kirpildi && <span className="text-amber-400">Girilen tutar kalan avansı aşıyordu; kalan tutara indirildi.</span>}
+                    {!kirpildi && kesintiler[i].tutar > kalanAvans + 0.005 && <span className="text-amber-400">Kesinti kalan avanstan fazla; bu haliyle yalnız artırılmamış eski kayıt kaydedilebilir.</span>}
                     {canEdit && !k.avans_oto && planliAvans.some((x) => x.kesinti_sekli !== "diger") && (
                       <button onClick={() => setKesinti(i, { avans_oto: true, tutar_txt: undefined })} className="text-emniyet-500 hover:underline">
                         Avans planından hesapla
@@ -590,9 +598,9 @@ export default function IdariHakedisPage() {
       await api(`/projects/${pid}/idari-avanslar/${a.id}`, { method: "DELETE", projectId: pid });
       setAvansSilinecek(null);
       await load();
-    } catch {
+    } catch (e) {
       setAvansSilinecek(null);
-      setErr("Avans silinemedi.");
+      setErr(e instanceof RequestError ? e.message : "Avans silinemedi.");
     }
   }
 
@@ -820,7 +828,7 @@ export default function IdariHakedisPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div className="bg-beton-900 border border-beton-700 rounded-xl shadow-2xl p-6 w-full max-w-sm space-y-4">
             <p className="text-sm text-beton-200">
-              Avans No {avansSilinecek.avans_no} silinsin mi? Nakit akışındaki girişi de kaldırılır. Hakedişlerde yapılmış kesintiler değişmez.
+              Avans No {avansSilinecek.avans_no} silinsin mi? Nakit akışındaki girişi de kaldırılır. Hakedişlerde kesilmiş tutarı karşılayan avans silinemez.
             </p>
             <div className="flex justify-end gap-2">
               <button onClick={() => setAvansSilinecek(null)}

@@ -54,17 +54,18 @@ export function kalanAvanslar(
     });
 }
 
-// Bu hakedişte (tutarı e) kesinti şekillerine göre mahsup edilecek avans.
-export function mahsupOnerisi(avanslar: KalanAvans[], e: number): number {
+// Bu hakedişte (KDV dahil tahakkuk tutarı g) kesinti şekillerine göre mahsup
+// edilecek avans. Hiçbir avanstan kalanından fazlası kesilmez.
+export function mahsupOnerisi(avanslar: KalanAvans[], g: number): number {
   let toplam = 0;
   for (const a of avanslar) {
-    if (a.kalan <= 0 || e <= 0) continue;
+    if (a.kalan <= 0 || g <= 0) continue;
     let pay = 0;
-    if (a.kesinti_sekli === "oran") pay = (e * a.kesinti_orani) / 100;
+    if (a.kesinti_sekli === "oran") pay = (g * a.kesinti_orani) / 100;
     else if (a.kesinti_sekli === "taksit") pay = a.taksit_sayisi > 0 ? a.tutar / a.taksit_sayisi : 0;
     else if (a.kesinti_sekli === "sabit") pay = a.taksit_tutari;
-    else if (a.kesinti_sekli === "tek") pay = e;
-    pay = Math.min(round2(pay), a.kalan, round2(e - toplam));
+    else if (a.kesinti_sekli === "tek") pay = g;
+    pay = Math.min(round2(pay), a.kalan, round2(g - toplam));
     if (pay > 0 && a.kalan - pay < 1) pay = a.kalan; // kuruş artığı son kesintide kapanır
     toplam = round2(toplam + Math.max(0, pay));
   }
@@ -73,7 +74,7 @@ export function mahsupOnerisi(avanslar: KalanAvans[], e: number): number {
 
 export function kesintiMetni(a: Avans): string {
   switch (a.kesinti_sekli) {
-    case "oran": return `Her hakedişten %${metin(a.kesinti_orani)} oranında`;
+    case "oran": return `Her hakedişin KDV dahil tahakkukundan %${metin(a.kesinti_orani)}`;
     case "taksit": return `${a.taksit_sayisi} eşit taksit (${fmt(a.tutar / a.taksit_sayisi)} TL)`;
     case "sabit": return `Her hakedişte ${fmt(a.taksit_tutari)} TL`;
     case "tek": return "İlk hakedişten tamamı";
@@ -188,7 +189,7 @@ export function AvansForm({
               <option value="diger">Diğer (hakedişte elle girilir)</option>
             </select>
           </label>
-          {f.kesinti_sekli === "oran" && alan("Hakediş tutarının yüzdesi (%)", "kesinti_orani", { decimal: true, placeholder: "ör. 20" })}
+          {f.kesinti_sekli === "oran" && alan("KDV dahil tahakkuk tutarının yüzdesi (%)", "kesinti_orani", { decimal: true, placeholder: "ör. 20" })}
           {f.kesinti_sekli === "taksit" && alan("Taksit (hakediş) sayısı", "taksit_sayisi", { decimal: true, placeholder: "ör. 10" })}
           {f.kesinti_sekli === "sabit" && alan("Her hakedişte kesilecek tutar (TL)", "taksit_tutari", { decimal: true, para: true })}
           {f.kesinti_sekli === "diger" && alan("Kesinti koşulu (not)", "kesinti_aciklamasi", { placeholder: "isteğe bağlı" })}
