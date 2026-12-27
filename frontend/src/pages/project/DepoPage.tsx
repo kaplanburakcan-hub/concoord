@@ -1,6 +1,8 @@
 ﻿import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api/client";
+import { useAuth } from "../../auth/AuthContext";
+import KKDListesi from "./KKDListesi";
 import { useProjects } from "../ProjectContext";
 import { useKesinKabulTarihi } from "../../hooks/useKesinKabulTarihi";
 
@@ -254,11 +256,12 @@ function ItemModal({
 // ── Ana Sayfa ─────────────────────────────────────────────────────────────────
 export default function DepoPage() {
   const { current: proj } = useProjects();
+  const { can } = useAuth();
   const [items, setItems]         = useState<Item[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState(false);
-  const [tab, setTab]             = useState<"stok" | "hareketler">("stok");
+  const [tab, setTab]             = useState<"stok" | "hareketler" | "kkd">("stok");
   const [filterKat, setFilterKat] = useState("");
   const [search, setSearch]       = useState("");
   const [showMovModal, setShowMovModal] = useState(false);
@@ -380,7 +383,7 @@ export default function DepoPage() {
 
       {/* Sekme */}
       <div className="flex gap-1 border-b border-beton-800">
-        {(["stok", "hareketler"] as const).map(t => (
+        {(["stok", "hareketler", "kkd"] as const).map(t => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -390,13 +393,15 @@ export default function DepoPage() {
                 : "border-transparent text-beton-400 hover:text-beton-100"
             }`}
           >
-            {t === "stok" ? `Stok Durumu (${items.length})` : `Hareketler (${movements.length})`}
+            {t === "stok" ? `Stok Durumu (${items.length})` : t === "kkd" ? "KKD Listesi" : `Hareketler (${movements.length})`}
           </button>
         ))}
       </div>
 
+      {tab === "kkd" && <KKDListesi projectId={proj.id} duzenleyebilir={can("projects.edit")} />}
+
       {/* Filtreler */}
-      <div className="flex flex-wrap gap-2">
+      <div className={`flex flex-wrap gap-2 ${tab === "kkd" ? "hidden" : ""}`}>
         <input
           className={inpCls + " w-48"}
           placeholder={tab === "stok" ? "Malzeme ara…" : "Ara…"}

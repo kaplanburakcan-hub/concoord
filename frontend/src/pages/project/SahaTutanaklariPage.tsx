@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api, apiFetchBlob, apiUpload, describeLoadError } from "../../api/client";
+import { api, apiFetchBlob, apiUpload, describeLoadError, RequestError } from "../../api/client";
+import ZimmetKalemleri, { kalemGovdesi, kalemlerTamam, tl, yeniKalem, type KalemGirdi } from "./ZimmetKalemleri";
 import { useProjects } from "../../projects/ProjectContext";
 import { useAuth } from "../../auth/AuthContext";
 import { useKesinKabulTarihi } from "../../hooks/useKesinKabulTarihi";
@@ -45,9 +46,11 @@ type Tutanak = {
   row_version: number;
   iade_tarihi?: string;
   iade_notu?: string;
+  kalemler?: KalemKaydi[];
 };
 
 type Sub = { id: string; company_name: string };
+type KalemKaydi = { id: string; ad: string; miktar: number; birim: string; birim_deger: number };
 type Personel = { id: string; ad_soyad: string; firma: string; is_aktif: boolean };
 type DocItem = { id: string; title: string; latest_version?: number };
 // Önizleme için çözümlenmiş fotoğraf: yeni-tutanak formunda henüz yüklenmemiş
@@ -123,6 +126,8 @@ export default function SahaTutanaklariPage() {
   const [personeller, setPersoneller] = useState<Personel[]>([]);
   const [formAcik, setFormAcik] = useState(false);
   const [form, setForm] = useState({ ...BOŞ_FORM });
+  const [kalemler, setKalemler] = useState<KalemGirdi[]>(() => [yeniKalem()]);
+  const [depoyaAl, setDepoyaAl] = useState(false);
   const [formFotograflar, setFormFotograflar] = useState<Foto[]>([]);
   const [secili, setSecili] = useState<Tutanak | null>(null);
   const [seciliFotograflar, setSeciliFotograflar] = useState<Foto[]>([]);
@@ -134,6 +139,7 @@ export default function SahaTutanaklariPage() {
   const [fotYukleniyor, setFotYukleniyor] = useState(false);
   const [olusturuluyor, setOlusturuluyor] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [formHata, setFormHata] = useState<string | null>(null);
   const [pdksDurum, setPdksDurum] = useState<"bos" | "yukleniyor" | "bulundu" | "yok">("bos");
 
   const formFotoRef = useRef<HTMLInputElement>(null);
@@ -264,10 +270,13 @@ export default function SahaTutanaklariPage() {
   }
 
   async function tutanakOlustur() {
-    if (!form.baslik.trim() || !form.aciklama.trim() || !pid) return;
-    if (form.tip === "zimmet" && !form.personel_id) return;
+    if (!pid) return;
+    if (form.tip === "zimmet") {
+      if (!form.personel_id || !kalemlerTamam(kalemler)) return;
+    } else if (!form.baslik.trim() || !form.aciklama.trim()) return;
     setOlusturuluyor(true);
     setErr(null);
+    setFormHata(null);
     try {
       const res = await api<{ id: string }>(`/projects/${pid}/tutanaklar`, {
         method: "POST", projectId: pid,
@@ -283,6 +292,7 @@ export default function SahaTutanaklariPage() {
           birim: form.birim || null,
           miktar: form.miktar ? Number(form.miktar) : null,
           kisim_sefi_var: form.kisim_sefi_var,
+          kalemler: form.tip === "zimmet" ? kalemGovdesi(kalemler) : undefined,
         },
       });
       // Staged fotoğrafları şimdi yükle (tutanak id'si artık var).
@@ -298,14 +308,29 @@ export default function SahaTutanaklariPage() {
       }
       formFotograflar.forEach((f) => URL.revokeObjectURL(f.url));
       setForm({ ...BOŞ_FORM });
+      setKalemler([yeniKalem()]);
       setFormFotograflar([]);
       setPdksDurum("bos");
       setFormAcik(false);
       await load();
-    } catch {
-      setErr("Tutanak oluşturulamadı.");
+    } catch (e) {
+      const d = e instanceof RequestError ? Object.values(e.api?.details ?? {}) : [];
+      setFormHata(d.length ? d.join("; ") : "Tutanak oluşturulamadı.");
     } finally {
       setOlusturuluyor(false);
+    }
+  }
+
+  async function formIndir(t: Tutanak) {
+    try {
+      const url = await apiFetchBlob(`/projects/${pid}/tutanaklar/${t.id}/zimmet.pdf`);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `zimmet-formu-${t.tarih}.pdf`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setErr("Zimmet formu indirilemedi.");
     }
   }
 
@@ -340,9 +365,10 @@ export default function SahaTutanaklariPage() {
     if (!pid || !iadeForm) return;
     try {
       await api(`/projects/${pid}/tutanaklar/${t.id}/iade`, {
-        method: "POST", projectId: pid, body: { tarih: iadeForm.tarih, not: iadeForm.not || null },
+        method: "POST", projectId: pid, body: { tarih: iadeForm.tarih, not: iadeForm.not || null, depoya_al: depoyaAl },
       });
       setIadeForm(null);
+      setDepoyaAl(false);
       await load();
       const guncel = await api<{ tutanaklar: Tutanak[] }>(`/projects/${pid}/tutanaklar`, { projectId: pid });
       setSecili(guncel.tutanaklar.find((x) => x.id === t.id) ?? null);
@@ -464,6 +490,21 @@ export default function SahaTutanaklariPage() {
               </p>
             )}
             <p className="text-sm text-beton-200">{secili.aciklama}</p>
+            {secili.tip === "zimmet" && (secili.kalemler?.length ?? 0) > 0 && (
+              <div className="rounded-md border border-beton-800 p-3 text-sm space-y-1">
+                {secili.kalemler!.map((k) => (
+                  <div key={k.id} className="flex justify-between gap-3">
+                    <span className="text-beton-200">{k.ad} <span className="text-beton-500">× {k.miktar} {k.birim}</span></span>
+                    <span className="text-beton-300 whitespace-nowrap tabular-nums">{tl(k.miktar * k.birim_deger)} TL</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {secili.tip === "zimmet" && secili.durum !== "reddedildi" && (
+              <button onClick={() => formIndir(secili)} className="rounded-md border border-beton-700 px-3 py-1.5 text-xs text-beton-200 hover:border-emniyet-500">
+                Zimmet formu (PDF)
+              </button>
+            )}
             {secili.tip === "zimmet" && secili.iade_tarihi && (
               <p className="text-sm text-green-300">
                 İade edildi: <span className="text-white">{secili.iade_tarihi.split("-").reverse().join(".")}</span>
@@ -572,6 +613,10 @@ export default function SahaTutanaklariPage() {
                       onChange={(e) => setIadeForm({ ...iadeForm, not: e.target.value })}
                       className="rounded-md border border-beton-700 bg-beton-900 px-2 py-1 text-sm text-beton-100" />
                   </label>
+                  <label className="flex w-full items-center gap-2 text-xs text-beton-300">
+                    <input type="checkbox" checked={depoyaAl} onChange={(e) => setDepoyaAl(e.target.checked)} />
+                    Ürünler yeniden kullanılacak, depoya geri alınsın
+                  </label>
                   <button onClick={() => iadeKaydet(secili)}
                     className="rounded-md bg-emniyet-500 px-3 py-1.5 text-xs font-medium text-white-solid hover:brightness-110"
                   >Kaydet</button>
@@ -618,7 +663,7 @@ export default function SahaTutanaklariPage() {
 
             {/* Başlık */}
             <div>
-              <label className="block text-xs text-beton-400 mb-1">Başlık *</label>
+              <label className="block text-xs text-beton-400 mb-1">{form.tip === "zimmet" ? "Başlık" : "Başlık *"}</label>
               <input value={form.baslik} onChange={(e) => setForm({ ...form, baslik: e.target.value })}
                 className="w-full rounded-md bg-beton-950 border border-beton-800 px-3 py-2 text-sm text-beton-100 outline-none focus:border-emniyet-500"
                 placeholder="Tutanak başlığı"
@@ -720,8 +765,9 @@ export default function SahaTutanaklariPage() {
             </div>
 
             {/* Tutar / Miktar */}
-            {(TIP_HAKEDIS[form.tip] || form.tip === "zimmet") && (
-              <div className={form.tip === "zimmet" ? "grid grid-cols-2 gap-2" : "grid grid-cols-3 gap-2"}>
+            {form.tip === "zimmet" && pid && <ZimmetKalemleri projectId={pid} value={kalemler} onChange={setKalemler} />}
+            {TIP_HAKEDIS[form.tip] && (
+              <div className="grid grid-cols-3 gap-2">
                 <div>
                   <label className="block text-xs text-beton-400 mb-1">Miktar</label>
                   <input type="number" value={form.miktar} onChange={(e) => setForm({ ...form, miktar: e.target.value })}
@@ -750,7 +796,7 @@ export default function SahaTutanaklariPage() {
 
             {/* Açıklama */}
             <div>
-              <label className="block text-xs text-beton-400 mb-1">Açıklama *</label>
+              <label className="block text-xs text-beton-400 mb-1">{form.tip === "zimmet" ? "Açıklama" : "Açıklama *"}</label>
               <textarea value={form.aciklama} onChange={(e) => setForm({ ...form, aciklama: e.target.value })}
                 rows={3}
                 className="w-full rounded-md bg-beton-950 border border-beton-800 px-3 py-2 text-sm text-beton-100 outline-none focus:border-emniyet-500 resize-none"
@@ -797,12 +843,15 @@ export default function SahaTutanaklariPage() {
               </div>
             </div>
 
+            {formHata && <p className="text-sm text-red-400">{formHata}</p>}
             <div className="flex justify-end gap-3 pt-2">
               <button onClick={() => { setFormAcik(false); setFormFotograflar([]); }}
                 className="rounded-md border border-beton-700 px-4 py-2 text-sm text-beton-300 hover:border-beton-500"
               >İptal</button>
               <button onClick={tutanakOlustur}
-                disabled={!form.baslik.trim() || !form.aciklama.trim() || olusturuluyor || (form.tip === "zimmet" && !form.personel_id)}
+                disabled={olusturuluyor || (form.tip === "zimmet"
+                  ? !form.personel_id || !kalemlerTamam(kalemler)
+                  : !form.baslik.trim() || !form.aciklama.trim())}
                 className="rounded-md bg-emniyet-500 px-4 py-2 text-sm font-medium text-white-solid hover:brightness-110 disabled:opacity-50"
               >{olusturuluyor ? "Oluşturuluyor…" : "Oluştur"}</button>
             </div>

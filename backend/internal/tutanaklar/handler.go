@@ -86,6 +86,7 @@ type Tutanak struct {
 	RowVersion      int        `json:"row_version"`
 	IadeTarihi      *string    `json:"iade_tarihi,omitempty"`
 	IadeNotu        *string    `json:"iade_notu,omitempty"`
+	Kalemler        []Kalem    `json:"kalemler,omitempty"`
 }
 
 const listCols = `
@@ -167,6 +168,26 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, t)
 	}
+	if rows.Err() != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	var zimmetIDs []uuid.UUID
+	for _, t := range out {
+		if t.Tip == "zimmet" {
+			zimmetIDs = append(zimmetIDs, t.ID)
+		}
+	}
+	if len(zimmetIDs) > 0 {
+		kalemler, err := kalemleriYukle(r.Context(), h.pool, zimmetIDs)
+		if err != nil {
+			httpx.Internal(w, r)
+			return
+		}
+		for i := range out {
+			out[i].Kalemler = kalemler[out[i].ID]
+		}
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"tutanaklar": out})
 }
 
@@ -184,6 +205,7 @@ type createReq struct {
 	Birim        *string  `json:"birim"`
 	Miktar       *float64 `json:"miktar"`
 	KisimSefiVar bool     `json:"kisim_sefi_var"`
+	Kalemler     []Kalem  `json:"kalemler"` // yalnız zimmet
 }
 
 // onayZinciriOlustur — ön yüzdeki eski localStorage sürümüyle birebir aynı
@@ -215,6 +237,33 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	f := map[string]string{}
 	if !validTip[req.Tip] {
 		f["tip"] = "geçersiz tutanak tipi"
+	}
+	if req.Tip == "zimmet" {
+		if req.PersonelID == nil || strings.TrimSpace(*req.PersonelID) == "" {
+			f["personel_id"] = "personel seçin"
+		}
+		if msg := kalemleriDenetle(req.Kalemler); msg != "" {
+			f["kalemler"] = msg
+		} else {
+			// Zimmette tutar/miktar kalemlerden hesaplanır (hakedişe akmaz).
+			toplam, miktar, birim := kalemToplami(req.Kalemler), 0.0, req.Kalemler[0].Birim
+			for _, k := range req.Kalemler {
+				miktar += k.Miktar
+				if k.Birim != birim {
+					birim = ""
+				}
+			}
+			req.Tutar, req.Miktar, req.Birim = &toplam, &miktar, &birim
+			if birim == "" {
+				req.Miktar, req.Birim = nil, nil
+			}
+			if strings.TrimSpace(req.Baslik) == "" {
+				req.Baslik = "Zimmet"
+			}
+			if strings.TrimSpace(req.Aciklama) == "" {
+				req.Aciklama = kalemOzeti(req.Kalemler)
+			}
+		}
 	}
 	if strings.TrimSpace(req.Baslik) == "" {
 		f["baslik"] = "başlık zorunlu"
@@ -270,8 +319,15 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	zincir, _ := json.Marshal(onayZinciriOlustur(req.KisimSefiVar))
 
+	tx, err := h.pool.Begin(r.Context())
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	defer tx.Rollback(r.Context())
+
 	var id uuid.UUID
-	if err := h.pool.QueryRow(r.Context(), `
+	if err := tx.QueryRow(r.Context(), `
 		INSERT INTO saha_tutanaklari
 			(project_id, tip, baslik, tarih, taseron_id, personel_id, kisim, aciklama, tutar, birim, miktar,
 			 durum, onay_zinciri, created_by)
@@ -280,6 +336,22 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		pid, req.Tip, strings.TrimSpace(req.Baslik), req.Tarih, taseronID, personelID, req.Kisim,
 		strings.TrimSpace(req.Aciklama), req.Tutar, req.Birim, req.Miktar, zincir, uid,
 	).Scan(&id); err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	if req.Tip == "zimmet" {
+		err := kalemleriEkle(r.Context(), tx, pid, id, req.Tarih, personelAdSoyad, req.Kalemler)
+		var kh kalemHatasi
+		if errors.As(err, &kh) {
+			httpx.ValidationFailed(w, r, map[string]string{"kalemler": kh.msg})
+			return
+		}
+		if err != nil {
+			httpx.Internal(w, r)
+			return
+		}
+	}
+	if err := tx.Commit(r.Context()); err != nil {
 		httpx.Internal(w, r)
 		return
 	}
@@ -448,6 +520,12 @@ func (h *Handler) Decide(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r)
 		return
 	}
+	if yeniDurum == "reddedildi" && tip == "zimmet" {
+		if err := stoguGeriYaz(r.Context(), tx, pid, id, time.Now().Format("2006-01-02"), "Zimmet reddedildi"); err != nil {
+			httpx.Internal(w, r)
+			return
+		}
+	}
 	if err := tx.Commit(r.Context()); err != nil {
 		httpx.Internal(w, r)
 		return
@@ -460,6 +538,8 @@ func (h *Handler) Decide(w http.ResponseWriter, r *http.Request) {
 type iadeReq struct {
 	Tarih string  `json:"tarih"` // YYYY-MM-DD
 	Not   *string `json:"not"`
+	// DepoyaAl: iade edilen ürünler yeniden kullanılacaksa stoğa geri yazılır.
+	DepoyaAl bool `json:"depoya_al"`
 }
 
 // Iade — onaylanmış ve henüz iade edilmemiş bir zimmet kaydının iadesini
@@ -482,7 +562,13 @@ func (h *Handler) Iade(w http.ResponseWriter, r *http.Request) {
 		httpx.ValidationFailed(w, r, map[string]string{"tarih": "geçerli bir iade tarihi girin"})
 		return
 	}
-	ct, err := h.pool.Exec(r.Context(), `
+	tx, err := h.pool.Begin(r.Context())
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	defer tx.Rollback(r.Context())
+	ct, err := tx.Exec(r.Context(), `
 		UPDATE saha_tutanaklari SET iade_tarihi=$3, iade_notu=$4, row_version=row_version+1
 		WHERE id=$1 AND project_id=$2 AND deleted_at IS NULL AND tip='zimmet'
 		  AND durum='onaylandi' AND iade_tarihi IS NULL AND tarih <= $3`,
@@ -494,6 +580,16 @@ func (h *Handler) Iade(w http.ResponseWriter, r *http.Request) {
 	if ct.RowsAffected() == 0 {
 		httpx.Error(w, r, http.StatusConflict, httpx.CodeConflict,
 			"Zimmet iade edilemedi: kayıt onaylı ve açık olmalı, iade tarihi zimmet tarihinden önce olamaz.", nil)
+		return
+	}
+	if req.DepoyaAl {
+		if err := stoguGeriYaz(r.Context(), tx, pid, id, req.Tarih, "Zimmet iadesi"); err != nil {
+			httpx.Internal(w, r)
+			return
+		}
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		httpx.Internal(w, r)
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"status": "iade_edildi", "iade_tarihi": req.Tarih})
@@ -510,7 +606,13 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ct, err := h.pool.Exec(r.Context(), `
+	tx, err := h.pool.Begin(r.Context())
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	defer tx.Rollback(r.Context())
+	ct, err := tx.Exec(r.Context(), `
 		UPDATE saha_tutanaklari SET deleted_at=now()
 		WHERE id=$1 AND project_id=$2 AND deleted_at IS NULL AND durum='taslak'`, id, pid)
 	if err != nil {
@@ -520,6 +622,14 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	if ct.RowsAffected() == 0 {
 		httpx.Error(w, r, http.StatusConflict, httpx.CodeConflict,
 			"Tutanak bulunamadı ya da yalnızca taslak durumundaki tutanaklar silinebilir.", nil)
+		return
+	}
+	if err := stoguGeriYaz(r.Context(), tx, pid, id, time.Now().Format("2006-01-02"), "Zimmet tutanağı silindi"); err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		httpx.Internal(w, r)
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]string{"status": "deleted"})

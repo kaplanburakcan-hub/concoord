@@ -776,6 +776,9 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			pr.With(mw.RequirePermission("projects.edit")).Post("/projects/{projectID}/tutanaklar/{id}/decide", tutanaklarH.Decide)
 			pr.With(mw.RequirePermission("projects.edit")).Post("/projects/{projectID}/tutanaklar/{id}/iade", tutanaklarH.Iade)
 			pr.With(mw.RequirePermission("projects.edit")).Delete("/projects/{projectID}/tutanaklar/{id}", tutanaklarH.Delete)
+			pr.With(mw.RequirePermission("reports.view")).Get("/projects/{projectID}/tutanaklar/{id}/zimmet.pdf", tutanaklarH.ZimmetPDF)
+			pr.With(mw.RequirePermission("reports.view")).Get("/projects/{projectID}/kkd", tutanaklarH.ListKKD)
+			pr.With(mw.RequirePermission("projects.edit")).Post("/projects/{projectID}/kkd", tutanaklarH.SaveKKD)
 		})
 
 		// Proje Paydaşları (İşveren, Müşavir, Yüklenici, Taşeron personeli, Yapı
