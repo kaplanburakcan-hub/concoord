@@ -20,3 +20,17 @@ func TestProjectNorms(t *testing.T) {
 		t.Fatal("proje normu adla eşleşmeye girmemeli")
 	}
 }
+
+// Ölçüsü farklı kaleme proje normu uygulanmaz.
+func TestProjectNormSizes(t *testing.T) {
+	norms := []Norm{{ID: "a", Imalat: `Küresel Vana 11/4"`, Birim: "adet", Source: "kullanici", PozNo: "X-1", PozOnly: true}}
+	if _, ok := matchPoz(Item{PozNo: "X-1", Tanim: `Küresel Vana 1/2"`, Birim: "adet"}, norms); ok {
+		t.Fatal("farklı ölçü eşleşmemeli")
+	}
+	if _, ok := matchPoz(Item{PozNo: "X-1", Tanim: `Küresel vana 11/4"`, Birim: "adet"}, norms); !ok {
+		t.Fatal("aynı ölçü eşleşmeli")
+	}
+	if !sameNumbers("Pano 2,5 mm 40 A", "Pano 2.5 mm 40 A") {
+		t.Fatal("ondalık ayracı fark etmemeli")
+	}
+}

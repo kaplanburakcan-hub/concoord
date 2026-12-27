@@ -8,6 +8,8 @@ package estimate
 
 import (
 	"math"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -111,6 +113,9 @@ const (
 
 	// projeMinScore — proje normunun poz koduna ek olarak istediği ad benzerliği.
 	projeMinScore = 0.8
+
+	// truncatedName — bu uzunluktaki norm adı 300 bayt sınırında kesilmiş sayılır.
+	truncatedName = 296
 )
 
 // ---------------------------------------------------------------------------
@@ -192,6 +197,23 @@ func score(a, b map[string]bool) float64 {
 	return 2 * float64(n) / float64(len(a)+len(b))
 }
 
+var numberRe = regexp.MustCompile(`\d+(?:[.,/]\d+)*`)
+
+// sameNumbers — ölçü ve çaplar (1/2" ↔ 11/4") kök benzerliğinde kaybolur; proje
+// normunda addaki sayılar da aynı olmalı. 300 baytta kesilmiş norm adında son
+// sayı yarım kalabileceği için yalnız öncesi karşılaştırılır.
+func sameNumbers(item, norm string) bool {
+	nums := func(s string) []string {
+		return numberRe.FindAllString(strings.ReplaceAll(fold(s), ",", "."), -1)
+	}
+	a, b := nums(item), nums(norm)
+	if len(norm) >= truncatedName && len(b) <= len(a) {
+		b = b[:max(len(b)-1, 0)]
+		a = a[:len(b)]
+	}
+	return slices.Equal(a, b)
+}
+
 // match — birimi uyumlu normlar içinde en yüksek skorlu olan (ilk sıradaki).
 // opposed — "iç" bir kalem "dış" normuna (ya da tersi) eşleşmemeli.
 func opposed(a, b map[string]bool) bool {
@@ -233,7 +255,7 @@ func matchPoz(it Item, norms []Norm) (Norm, bool) {
 		if n.Source == "kullanici" {
 			// Proje normu: keşif kodları farklı kalemlerde tekrar edebildiği için
 			// ad da tutmalı; aynı kodda adı en yakın olan seçilir.
-			if s := score(stems(it.Tanim), stems(n.Imalat)); s >= projeMinScore && s > projeScore {
+			if s := score(stems(it.Tanim), stems(n.Imalat)); s >= projeMinScore && s > projeScore && sameNumbers(it.Tanim, n.Imalat) {
 				proje, projeScore = n, s
 			}
 			continue
