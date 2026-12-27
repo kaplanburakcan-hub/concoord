@@ -3,6 +3,10 @@ import { api, apiFetchBlob, apiUpload, RequestError, describeLoadError } from ".
 import { useProjects } from "../ProjectContext";
 import { useKesinKabulTarihi } from "../../hooks/useKesinKabulTarihi";
 import { useUndoable, useUndoShortcuts } from "../../hooks/useUndoable";
+import {
+  AvansForm, AvansListesi, kalanAvanslar, kesintiMetni, mahsupOnerisi,
+  type Avans, type AvansBody, type KalanAvans,
+} from "./idariAvans";
 
 // Nakit Akış Faz D — İdari Hakedişler: idare (işveren) tarafından ana
 // yükleniciye ödenen hakedişler, nakit akışının tek "in" (giriş) kaynağı.
@@ -23,6 +27,8 @@ type KesintiKalem = {
   oran_pct?: number | null; // oranlı kalem: tutar = baz × oran / 100 (sunucu da hesaplar)
   kilitli?: boolean;       // temel kalem: silinemez (sunucu belirler)
   oran_txt?: string;       // yalnızca form: oran kutusundaki ham metin
+  tutar_txt?: string;      // yalnızca form: yazılmakta olan tutar metni
+  avans_oto?: boolean;     // yalnızca form: avans mahsubu avans planından hesaplanır
 };
 
 // Sunucudan gelen standart kalem tanımı (kod, ad, kilitli mi, oran bazı E/F).
@@ -132,6 +138,7 @@ function varsayilanKesintiler(std: StdKalem[], oran: OranBilgi): KesintiKalem[] 
   return std.map((s) => ({
     kod: s.kod, ad: s.ad, tutar: 0, kilitli: s.kilitli,
     oran_pct: s.baz !== "" && s.kod in oran.oranlar ? oran.oranlar[s.kod] : null,
+    avans_oto: s.kod === "AVANS",
   }));
 }
 
@@ -147,8 +154,9 @@ function bosForm(donemNo: number | undefined, oncekiToplam: number | undefined, 
 }
 
 // Oranlı kalemlerin tutarı baz × oran / 100 (E = bu hakediş tutarı, F = KDV).
-function efektifKesintiler(ks: KesintiKalem[], std: StdKalem[], e: number, fKdv: number): KesintiKalem[] {
+function efektifKesintiler(ks: KesintiKalem[], std: StdKalem[], e: number, fKdv: number, avanslar: KalanAvans[]): KesintiKalem[] {
   return ks.map((k) => {
+    if (k.kod === "AVANS" && k.avans_oto) return { ...k, tutar: mahsupOnerisi(avanslar, e) };
     const s = std.find((x) => x.kod === k.kod);
     if (!s || s.baz === "" || k.oran_pct == null) return k;
     return { ...k, tutar: round2((s.baz === "F" ? fKdv : e) * k.oran_pct / 100) };
@@ -157,7 +165,7 @@ function efektifKesintiler(ks: KesintiKalem[], std: StdKalem[], e: number, fKdv:
 
 // ── Rapor formu (yeni + düzenle ortak) ──────────────────────────────────────
 function HakedisForm({
-  initial, projectName, projectId, onSave, onCancel, canEdit, std, oranDegistirebilir, sozlesmeVar,
+  initial, projectName, projectId, onSave, onCancel, canEdit, std, oranDegistirebilir, sozlesmeVar, avanslar,
 }: {
   initial: FormState;
   projectName: string;
@@ -168,6 +176,7 @@ function HakedisForm({
   std: StdKalem[];
   oranDegistirebilir: boolean;
   sozlesmeVar: boolean;
+  avanslar: KalanAvans[];
 }) {
   const kesinKabul = useKesinKabulTarihi(projectId);
   const { state: f, set: setState, undo, redo, canUndo, canRedo } = useUndoable<FormState>(initial);
@@ -199,10 +208,12 @@ function HakedisForm({
   const a = parseFmt(f.a), b = parseFmt(f.b), d = parseFmt(f.d), kdvPct = num(f.kdv_pct);
   const { c, e, fVal, g, h, odenecek, kesintiler } = useMemo(() => {
     const c0 = a + b, e0 = c0 - d, f0 = (e0 * kdvPct) / 100;
-    const eff = efektifKesintiler(f.kesintiler, std, e0, f0);
+    const eff = efektifKesintiler(f.kesintiler, std, e0, f0, avanslar);
     const r = calcAll(a, b, d, kdvPct, eff);
     return { c: r.c, e: r.e, fVal: r.f, g: r.g, h: r.h, odenecek: r.odenecek, kesintiler: eff };
-  }, [a, b, d, kdvPct, f.kesintiler, std]);
+  }, [a, b, d, kdvPct, f.kesintiler, std, avanslar]);
+  const kalanAvans = avanslar.reduce((s, x) => s + x.kalan, 0);
+  const planliAvans = avanslar.filter((x) => x.kalan > 0);
 
   async function submit() {
     setSaving(true);
@@ -299,7 +310,8 @@ function HakedisForm({
               const hesapli = oranliKalem && k.oran_pct != null; // tutar oran × bazdan gelir
               const etiket = hesapli ? `${k.ad} (${s!.baz} × %${oranMetni(k.oran_pct)})` : k.ad;
               return (
-                <div key={i} className="flex items-center gap-2">
+                <div key={i}>
+                <div className="flex items-center gap-2">
                   <span className="text-xs text-beton-500 w-5">{String.fromCharCode(97 + i)})</span>
                   {k.kod ? (
                     <span className="flex-1 text-sm text-beton-200 px-1 py-1 flex items-center gap-1.5">
@@ -324,10 +336,10 @@ function HakedisForm({
                     </label>
                   )}
                   <input disabled={!canEdit || hesapli}
-                    value={kesintiler[i].tutar ? fmt(kesintiler[i].tutar) : ""} placeholder="0,00" inputMode="decimal"
+                    value={k.tutar_txt ?? (kesintiler[i].tutar ? fmt(kesintiler[i].tutar) : "")} placeholder="0,00" inputMode="decimal"
                     title={hesapli ? "Oran × baz olarak otomatik hesaplanır" : undefined}
-                    onChange={(e) => setKesinti(i, { tutar: parseFmt(e.target.value) }, `k:${i}:tutar`)}
-                    onBlur={(e) => setKesinti(i, { tutar: parseFmt(e.target.value) }, `k:${i}:tutar`)}
+                    onChange={(e) => setKesinti(i, { tutar_txt: e.target.value, tutar: parseFmt(e.target.value), avans_oto: false }, `k:${i}:tutar`)}
+                    onBlur={() => { if (k.tutar_txt !== undefined) setKesinti(i, { tutar_txt: undefined }, `k:${i}:tutar`); }}
                     className={`${inpBase} w-36 text-right font-mono py-1`} />
                   {canEdit && (k.kilitli ? (
                     <span className="w-5" />
@@ -335,6 +347,19 @@ function HakedisForm({
                     <button onClick={() => removeKesinti(i)} title="Satırı sil (geri alınabilir)"
                       className="text-beton-600 hover:text-red-400 w-5 text-sm">✕</button>
                   ))}
+                </div>
+                {k.kod === "AVANS" && avanslar.length > 0 && (
+                  <div className="ml-7 mt-0.5 mb-1 text-[11px] text-beton-500 flex flex-wrap gap-x-3 gap-y-0.5">
+                    <span>Bu hakedişten önce kalan avans: {fmt(kalanAvans)} TL</span>
+                    {planliAvans.map((x) => <span key={x.id}>No {x.avans_no}: {kesintiMetni(x)}</span>)}
+                    {kesintiler[i].tutar > kalanAvans + 0.005 && <span className="text-amber-400">Kesinti kalan avanstan fazla.</span>}
+                    {canEdit && !k.avans_oto && planliAvans.some((x) => x.kesinti_sekli !== "diger") && (
+                      <button onClick={() => setKesinti(i, { avans_oto: true, tutar_txt: undefined })} className="text-emniyet-500 hover:underline">
+                        Avans planından hesapla
+                      </button>
+                    )}
+                  </div>
+                )}
                 </div>
               );
             })}
@@ -505,6 +530,10 @@ export default function IdariHakedisPage() {
   const [std, setStd] = useState<StdKalem[]>([]);
   const [oran, setOran] = useState<OranBilgi>({ sozlesme_var: false, kdv_pct: 20, oranlar: {} });
   const [oranDegistirebilir, setOranDegistirebilir] = useState(false);
+  const [avanslar, setAvanslar] = useState<Avans[]>([]);
+  const [avansId, setAvansId] = useState<string | "yeni" | null>(null);
+  const [avansSilinecek, setAvansSilinecek] = useState<Avans | null>(null);
+  const maxTarih = useKesinKabulTarihi(pid ?? "");
   // Silinen hakediş için "Geri al" bildirimi.
   const [silinen, setSilinen] = useState<IdariHakedis | null>(null);
   const silinenTimer = useRef<number | undefined>(undefined);
@@ -523,6 +552,8 @@ export default function IdariHakedisPage() {
       setStd(r.standart_kalemler ?? []);
       if (r.oran_varsayilan) setOran(r.oran_varsayilan);
       setOranDegistirebilir(!!r.oran_degistirebilir);
+      const av = await api<{ avanslar: Avans[] }>(`/projects/${pid}/idari-avanslar`, { projectId: pid });
+      setAvanslar(av.avanslar ?? []);
     } catch (e) {
       setErr(describeLoadError(e, "İdari hakedişler"));
     }
@@ -534,6 +565,35 @@ export default function IdariHakedisPage() {
 
   function baslatYeni() {
     setAktifId("yeni");
+  }
+
+  const kalanlar = useMemo(() => kalanAvanslar(avanslar, liste), [avanslar, liste]);
+  // Formdaki hakedişin kendi kesintisi kalan avanstan düşülmez.
+  const formAvanslar = useMemo(
+    () => kalanAvanslar(avanslar, liste, aktifId === "yeni" ? undefined : aktifId ?? undefined),
+    [avanslar, liste, aktifId],
+  );
+  const seciliAvans = avanslar.find((x) => x.id === avansId) ?? null;
+
+  async function avansKaydet(body: AvansBody) {
+    if (!pid) return;
+    const url = `/projects/${pid}/idari-avanslar`;
+    if (seciliAvans) await api(`${url}/${seciliAvans.id}`, { method: "PATCH", projectId: pid, body });
+    else await api(url, { method: "POST", projectId: pid, body });
+    setAvansId(null);
+    await load();
+  }
+
+  async function avansSil(a: Avans) {
+    if (!pid) return;
+    try {
+      await api(`/projects/${pid}/idari-avanslar/${a.id}`, { method: "DELETE", projectId: pid });
+      setAvansSilinecek(null);
+      await load();
+    } catch {
+      setAvansSilinecek(null);
+      setErr("Avans silinemedi.");
+    }
   }
 
   async function kaydet(f: FormState) {
@@ -630,11 +690,17 @@ export default function IdariHakedisPage() {
             İdare (işveren) tarafından ana yükleniciye ödenen hakedişler — nakit akışının giriş kaynağı.
           </p>
         </div>
-        {aktifId === null && (
-          <button onClick={baslatYeni}
-            className="rounded-md bg-emniyet-500 px-3 py-2 text-sm font-medium text-white-solid hover:brightness-110">
-            + Yeni Hakediş
-          </button>
+        {aktifId === null && avansId === null && (
+          <div className="flex gap-2">
+            <button onClick={() => setAvansId("yeni")}
+              className="rounded-md border border-emniyet-500 px-3 py-2 text-sm font-medium text-emniyet-500 hover:bg-emniyet-500/10">
+              + Avans Girişi
+            </button>
+            <button onClick={baslatYeni}
+              className="rounded-md bg-emniyet-500 px-3 py-2 text-sm font-medium text-white-solid hover:brightness-110">
+              + Yeni Hakediş
+            </button>
+          </div>
         )}
       </div>
       {err && <p className="text-sm text-red-400">{err}</p>}
@@ -662,6 +728,28 @@ export default function IdariHakedisPage() {
         </div>
       </div>
 
+      {avansId !== null && (
+        <AvansForm
+          key={avansId}
+          avans={seciliAvans}
+          yeniNo={Math.max(0, ...avanslar.map((x) => x.avans_no)) + 1}
+          maxTarih={maxTarih}
+          onSave={avansKaydet}
+          onCancel={() => setAvansId(null)}
+        >
+          {seciliAvans ? (
+            <div className="grid sm:grid-cols-2 gap-3">
+              <BelgePaneli pid={pid!} hakedisId={seciliAvans.id} kategori="IdariHakedisFatura" baslik="Fatura"
+                ipucu="Avansa ait fatura." />
+              <BelgePaneli pid={pid!} hakedisId={seciliAvans.id} kategori="IdariHakedisBelgesi" baslik="Avans Belgesi"
+                ipucu="Avans hakedişi, teminat mektubu vb." />
+            </div>
+          ) : (
+            <p className="text-xs text-beton-500">Belgeleri eklemek için önce avansı kaydedin.</p>
+          )}
+        </AvansForm>
+      )}
+
       {formInitial && (
         <>
           <HakedisForm
@@ -672,6 +760,7 @@ export default function IdariHakedisPage() {
             std={std}
             oranDegistirebilir={oranDegistirebilir}
             sozlesmeVar={oran.sozlesme_var}
+            avanslar={formAvanslar}
             onSave={kaydet}
             onCancel={() => setAktifId(null)}
           />
@@ -689,7 +778,11 @@ export default function IdariHakedisPage() {
         </>
       )}
 
-      {aktifId === null && (
+      {aktifId === null && avansId === null && (
+        <AvansListesi avanslar={kalanlar} onAc={(a) => setAvansId(a.id)} onSil={setAvansSilinecek} />
+      )}
+
+      {aktifId === null && avansId === null && (
         <div className="space-y-2">
           {liste.length === 0 && <p className="text-beton-400 text-sm">Henüz idari hakediş kaydı yok.</p>}
           {liste.map((h) => (
@@ -720,6 +813,26 @@ export default function IdariHakedisPage() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {avansSilinecek && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="bg-beton-900 border border-beton-700 rounded-xl shadow-2xl p-6 w-full max-w-sm space-y-4">
+            <p className="text-sm text-beton-200">
+              Avans No {avansSilinecek.avans_no} silinsin mi? Nakit akışındaki girişi de kaldırılır. Hakedişlerde yapılmış kesintiler değişmez.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setAvansSilinecek(null)}
+                className="rounded-md border border-beton-700 px-4 py-2 text-sm text-beton-300 hover:border-beton-500">
+                Vazgeç
+              </button>
+              <button onClick={() => avansSil(avansSilinecek)}
+                className="rounded-md bg-red-500 px-4 py-2 text-sm font-medium text-white-solid hover:brightness-110">
+                Sil
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

@@ -264,6 +264,30 @@ func (h *Handler) PaymentPlans(w http.ResponseWriter, r *http.Request) {
 	}
 	rows.Close()
 
+	// 5) İdareden alınan avanslar (yalnızca tahsil tarihi girilmiş olanlar).
+	rows, err = h.pool.Query(r.Context(), `
+		SELECT id::text, net_tutar::float8, to_char(gelen_odeme_tarihi,'YYYY-MM-DD'),
+		       'İdari Avans — '||aciklama
+		FROM idari_avanslar
+		WHERE project_id=$1 AND deleted_at IS NULL AND gelen_odeme_tarihi IS NOT NULL
+		  AND gelen_odeme_tarihi BETWEEN $2 AND $3`,
+		pid, fromS, toS)
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	for rows.Next() {
+		var p PlanRow
+		if err := rows.Scan(&p.ID, &p.Amount, &p.EventDate, &p.Description); err != nil {
+			rows.Close()
+			httpx.Internal(w, r)
+			return
+		}
+		p.SourceType, p.Direction, p.Link = "idari_avans", "in", "/hakedis/idari"
+		out = append(out, p)
+	}
+	rows.Close()
+
 	// Tarihe göre (en yeni önce) sırala.
 	sort.Slice(out, func(i, j int) bool { return out[i].EventDate > out[j].EventDate })
 

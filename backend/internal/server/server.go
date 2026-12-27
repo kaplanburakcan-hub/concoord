@@ -417,6 +417,10 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			pr.With(mw.RequirePermission("progress_payments.finalize")).Patch("/projects/{projectID}/idari-hakedisler/{id}", idariHakedisH.Update)
 			pr.With(mw.RequirePermission("progress_payments.finalize")).Delete("/projects/{projectID}/idari-hakedisler/{id}", idariHakedisH.Delete)
 			pr.With(mw.RequirePermission("progress_payments.finalize")).Post("/projects/{projectID}/idari-hakedisler/{id}/restore", idariHakedisH.Restore)
+			pr.With(mw.RequirePermission("progress_payments.view")).Get("/projects/{projectID}/idari-avanslar", idariHakedisH.ListAvans)
+			pr.With(mw.RequirePermission("progress_payments.finalize")).Post("/projects/{projectID}/idari-avanslar", idariHakedisH.SaveAvans)
+			pr.With(mw.RequirePermission("progress_payments.finalize")).Patch("/projects/{projectID}/idari-avanslar/{id}", idariHakedisH.SaveAvans)
+			pr.With(mw.RequirePermission("progress_payments.finalize")).Delete("/projects/{projectID}/idari-avanslar/{id}", idariHakedisH.DeleteAvans)
 		})
 
 		// Faz E (Nakit Akış) — Sabit Giderler (araç, endirekt personel, mobilizasyon vb.).
