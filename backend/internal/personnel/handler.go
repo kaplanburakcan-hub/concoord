@@ -4,6 +4,7 @@ package personnel
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -11,12 +12,19 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ipks/ipks/backend/internal/auth"
 	"github.com/ipks/ipks/backend/internal/httpx"
+	"github.com/ipks/ipks/backend/internal/rbac"
 )
 
-type Handler struct{ db *pgxpool.Pool }
+type Handler struct {
+	db   *pgxpool.Pool
+	eval *rbac.Evaluator
+}
 
-func NewHandler(pool *pgxpool.Pool) *Handler { return &Handler{db: pool} }
+func NewHandler(pool *pgxpool.Pool, eval *rbac.Evaluator) *Handler {
+	return &Handler{db: pool, eval: eval}
+}
 
 // ── Personel ──────────────────────────────────────────────────────────────────
 
@@ -31,6 +39,44 @@ type Personel struct {
 	SubcontractorID *string `json:"subcontractor_id"`
 	IsAktif         bool    `json:"is_aktif"`
 	Sira            int     `json:"sira"`
+	// SGK bilgileri. Güncellemede gönderilmeyen (nil) alan korunur, "" siler.
+	TC       *string `json:"tc_kimlik_no,omitempty"`
+	SGKGiris *string `json:"sgk_giris_tarihi,omitempty"`
+	SGKCikis *string `json:"sgk_cikis_tarihi,omitempty"`
+	Telefon  *string `json:"telefon,omitempty"`
+}
+
+// sgkDuzenle — gönderilen SGK alanlarını doğrular ve normalleştirir.
+func sgkDuzenle(p *Personel) map[string]string {
+	f := map[string]string{}
+	if p.TC != nil {
+		*p.TC = strings.TrimSpace(*p.TC)
+		if *p.TC != "" && !validTC(*p.TC) {
+			f["tc_kimlik_no"] = "geçersiz T.C. kimlik no"
+		}
+	}
+	for k, v := range map[string]*string{"sgk_giris_tarihi": p.SGKGiris, "sgk_cikis_tarihi": p.SGKCikis} {
+		if v == nil {
+			continue
+		}
+		t, ok := parseTarih(*v)
+		if !ok {
+			f[k] = "geçerli bir tarih girin"
+		}
+		*v = t
+	}
+	if p.SGKGiris != nil && p.SGKCikis != nil && *p.SGKGiris != "" && *p.SGKCikis != "" && *p.SGKCikis < *p.SGKGiris {
+		f["sgk_cikis_tarihi"] = "giriş tarihinden önce olamaz"
+	}
+	if p.SGKCikis != nil && ayrilmis(*p.SGKCikis, time.Now()) {
+		p.IsAktif = false
+	}
+	return f
+}
+
+func tcCakismasi(err error) bool {
+	var pg interface{ SQLState() string }
+	return errors.As(err, &pg) && pg.SQLState() == "23505"
 }
 
 // resolveFirma — subcontractor_id verilmişse taşeronun projeye ait olduğunu
@@ -70,7 +116,9 @@ func (h *Handler) ListPersonel(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := h.db.Query(r.Context(), `
 		SELECT pp.id, pp.project_id, pp.ad_soyad, pp.gorev,
-		       COALESCE(s.company_name, pp.firma, ''), pp.subcontractor_id::text, pp.is_aktif, pp.sira
+		       COALESCE(s.company_name, pp.firma, ''), pp.subcontractor_id::text, pp.is_aktif, pp.sira,
+		       pp.tc_kimlik_no, to_char(pp.sgk_giris_tarihi,'YYYY-MM-DD'),
+		       to_char(pp.sgk_cikis_tarihi,'YYYY-MM-DD'), pp.telefon
 		FROM project_personnel pp
 		LEFT JOIN subcontractors s ON s.id = pp.subcontractor_id
 		WHERE pp.project_id=$1
@@ -81,12 +129,26 @@ func (h *Handler) ListPersonel(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 
+	// Kimlik no ve telefon kişisel veridir: tamamını yalnız düzenleme yetkisi görür.
+	tam := false
+	if uid, ok := auth.UserIDFrom(r.Context()); ok {
+		tam, _ = h.eval.Can(r.Context(), uid, &pid, "projects.edit")
+	}
+
 	list := []Personel{}
 	for rows.Next() {
 		var p Personel
-		if err := rows.Scan(&p.ID, &p.ProjectID, &p.AdSoyad, &p.Gorev, &p.Firma, &p.SubcontractorID, &p.IsAktif, &p.Sira); err != nil {
+		if err := rows.Scan(&p.ID, &p.ProjectID, &p.AdSoyad, &p.Gorev, &p.Firma, &p.SubcontractorID, &p.IsAktif, &p.Sira,
+			&p.TC, &p.SGKGiris, &p.SGKCikis, &p.Telefon); err != nil {
 			httpx.Internal(w, r)
 			return
+		}
+		if !tam {
+			p.Telefon = nil
+			if p.TC != nil {
+				m := maskTC(*p.TC)
+				p.TC = &m
+			}
 		}
 		list = append(list, p)
 	}
@@ -114,6 +176,10 @@ func (h *Handler) CreatePersonel(w http.ResponseWriter, r *http.Request) {
 	if body.Gorev == "" {
 		body.Gorev = "İşçi"
 	}
+	if f := sgkDuzenle(&body); len(f) > 0 {
+		httpx.ValidationFailed(w, r, f)
+		return
+	}
 	if fields, err := h.resolveFirma(r, pid, &body); err != nil {
 		httpx.Internal(w, r)
 		return
@@ -124,10 +190,16 @@ func (h *Handler) CreatePersonel(w http.ResponseWriter, r *http.Request) {
 
 	var id string
 	err = h.db.QueryRow(r.Context(), `
-		INSERT INTO project_personnel (project_id, ad_soyad, gorev, firma, subcontractor_id, is_aktif, sira)
-		VALUES ($1,$2,$3,$4,$5::uuid,$6,$7) RETURNING id`,
+		INSERT INTO project_personnel (project_id, ad_soyad, gorev, firma, subcontractor_id, is_aktif, sira,
+			tc_kimlik_no, sgk_giris_tarihi, sgk_cikis_tarihi, telefon)
+		VALUES ($1,$2,$3,$4,$5::uuid,$6,$7,NULLIF($8,''),NULLIF($9,'')::date,NULLIF($10,'')::date,NULLIF($11,'')) RETURNING id`,
 		pid, body.AdSoyad, body.Gorev, nilStr(body.Firma), body.SubcontractorID, body.IsAktif, body.Sira,
+		strOr(body.TC), strOr(body.SGKGiris), strOr(body.SGKCikis), strOr(body.Telefon),
 	).Scan(&id)
+	if tcCakismasi(err) {
+		httpx.ValidationFailed(w, r, map[string]string{"tc_kimlik_no": "bu kimlik no projede zaten kayıtlı"})
+		return
+	}
 	if err != nil {
 		httpx.Internal(w, r)
 		return
@@ -157,14 +229,27 @@ func (h *Handler) UpdatePersonel(w http.ResponseWriter, r *http.Request) {
 		httpx.ValidationFailed(w, r, fields)
 		return
 	}
+	if f := sgkDuzenle(&body); len(f) > 0 {
+		httpx.ValidationFailed(w, r, f)
+		return
+	}
 	tag, err := h.db.Exec(r.Context(), `
 		UPDATE project_personnel SET
 		    ad_soyad=COALESCE(NULLIF($3,''), ad_soyad),
 		    gorev=COALESCE(NULLIF($4,''), gorev),
-		    firma=$5, subcontractor_id=$6::uuid, is_aktif=$7, sira=$8, updated_at=NOW()
+		    firma=$5, subcontractor_id=$6::uuid, is_aktif=$7, sira=$8, updated_at=NOW(),
+		    tc_kimlik_no=CASE WHEN $9::text IS NULL THEN tc_kimlik_no ELSE NULLIF($9,'') END,
+		    sgk_giris_tarihi=CASE WHEN $10::text IS NULL THEN sgk_giris_tarihi ELSE NULLIF($10,'')::date END,
+		    sgk_cikis_tarihi=CASE WHEN $11::text IS NULL THEN sgk_cikis_tarihi ELSE NULLIF($11,'')::date END,
+		    telefon=CASE WHEN $12::text IS NULL THEN telefon ELSE NULLIF($12,'') END
 		WHERE id=$1 AND project_id=$2`,
 		personelID, pid, body.AdSoyad, body.Gorev, nilStr(body.Firma), body.SubcontractorID, body.IsAktif, body.Sira,
+		body.TC, body.SGKGiris, body.SGKCikis, body.Telefon,
 	)
+	if tcCakismasi(err) {
+		httpx.ValidationFailed(w, r, map[string]string{"tc_kimlik_no": "bu kimlik no projede zaten kayıtlı"})
+		return
+	}
 	if err != nil {
 		httpx.Internal(w, r)
 		return

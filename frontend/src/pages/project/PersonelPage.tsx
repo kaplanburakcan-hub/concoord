@@ -1,6 +1,8 @@
 ﻿import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import { useProjects } from "../ProjectContext";
+import { useAuth } from "../../auth/AuthContext";
+import PersonelYukle from "./PersonelYukle";
 
 // ── Tipler ────────────────────────────────────────────────────────────────────
 interface Personel {
@@ -10,7 +12,13 @@ interface Personel {
   firma: string;
   is_aktif: boolean;
   sira: number;
+  tc_kimlik_no?: string; // yetkisi olmayana maskeli gelir
+  sgk_giris_tarihi?: string;
+  sgk_cikis_tarihi?: string;
+  telefon?: string;
 }
+
+const trTarih = (s?: string | null) => (s ? s.split("-").reverse().join(".") : "—");
 
 const GOREV_META: Record<string, { label: string; cls: string }> = {
   "İşçi":         { label: "İşçi",         cls: "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300" },
@@ -40,6 +48,10 @@ function avatarColor(name: string) {
 
 export default function PersonelPage() {
   const { current: proj } = useProjects();
+  const { can } = useAuth();
+  const [yenile, setYenile] = useState(0);
+  // Yükleme sonrası sayfayı "Yükleniyor"a düşürmeden tazele (sonuç mesajı kalsın).
+  const tazele = () => setYenile(n => n + 1);
   const [personeller, setPersoneller] = useState<Personel[]>([]);
   const [loading, setLoading]         = useState(true);
   const [error, setError]             = useState(false);
@@ -50,12 +62,12 @@ export default function PersonelPage() {
 
   useEffect(() => {
     if (!proj?.id) return;
-    setLoading(true); setError(false);
+    setError(false);
     api<{ personnel: Personel[] }>(`/projects/${proj.id}/personnel`, { projectId: proj.id })
       .then(r => setPersoneller(r.personnel ?? []))
       .catch(() => setError(true))
       .finally(() => setLoading(false));
-  }, [proj?.id]);
+  }, [proj?.id, yenile]);
 
   if (!proj) return <div className="p-8 text-beton-400">Proje seçilmedi.</div>;
   if (loading) return <div className="p-8 text-beton-400">Yükleniyor…</div>;
@@ -91,7 +103,7 @@ export default function PersonelPage() {
     "outline-none focus:border-blue-500 transition-colors";
 
   return (
-    <div className="p-6 space-y-5 max-w-5xl mx-auto">
+    <div className="p-6 space-y-5 max-w-6xl mx-auto">
       {/* Başlık */}
       <div>
         <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">Personel Yönetimi</h1>
@@ -99,6 +111,8 @@ export default function PersonelPage() {
           {proj.name} — Kayıtlı personel: {personeller.length} kişi
         </p>
       </div>
+
+      {can("projects.edit") && <PersonelYukle projectId={proj.id} onDone={tazele} />}
 
       {/* Özet kartlar */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -186,13 +200,16 @@ export default function PersonelPage() {
           {personeller.length === 0 ? "Personel kaydı bulunamadı." : "Arama kriterine uyan personel yok."}
         </div>
       ) : (
-        <div className="rounded-xl border border-beton-800 bg-beton-900 overflow-hidden">
+        <div className="rounded-xl border border-beton-800 bg-beton-900 overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-beton-800 bg-[var(--bg-hover)]">
                 <th className="px-4 py-2.5 text-left text-xs font-medium text-beton-400 uppercase tracking-wide">Personel</th>
                 <th className="px-4 py-2.5 text-left text-xs font-medium text-beton-400 uppercase tracking-wide hidden sm:table-cell">Görev</th>
                 <th className="px-4 py-2.5 text-left text-xs font-medium text-beton-400 uppercase tracking-wide hidden md:table-cell">Firma</th>
+                {["T.C. Kimlik No", "SGK Giriş", "SGK Çıkış", "Telefon"].map(b => (
+                  <th key={b} className="px-3 py-2.5 text-left text-xs font-medium text-beton-400 uppercase tracking-wide whitespace-nowrap">{b}</th>
+                ))}
                 <th className="px-4 py-2.5 text-center text-xs font-medium text-beton-400 uppercase tracking-wide">Durum</th>
               </tr>
             </thead>
@@ -218,6 +235,9 @@ export default function PersonelPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-beton-400 hidden md:table-cell">{p.firma || "—"}</td>
+                    {[p.tc_kimlik_no || "—", trTarih(p.sgk_giris_tarihi), trTarih(p.sgk_cikis_tarihi), p.telefon || "—"].map((v, i) => (
+                      <td key={i} className="px-3 py-3 text-xs text-beton-400 whitespace-nowrap tabular-nums">{v}</td>
+                    ))}
                     <td className="px-4 py-3 text-center">
                       <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
                         p.is_aktif

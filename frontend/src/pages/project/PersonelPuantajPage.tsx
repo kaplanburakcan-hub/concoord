@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api } from "../../api/client";
+import { api, RequestError } from "../../api/client";
 import { useProjects } from "../ProjectContext";
 
 // ── Tipler ────────────────────────────────────────────────────────────────────
@@ -11,6 +11,10 @@ type Personel = {
   subcontractor_id?: string | null; // null/yok = ana yüklenici
   is_aktif: boolean;
   sira: number;
+  tc_kimlik_no?: string;
+  sgk_giris_tarihi?: string;
+  sgk_cikis_tarihi?: string;
+  telefon?: string;
 };
 
 type PuantajEntry = {
@@ -94,6 +98,7 @@ export default function PersonelPuantajPage() {
 
   // Personel form
   const [addingPersonel, setAddingPersonel] = useState(false);
+  const [personelHata, setPersonelHata] = useState<string | null>(null);
   const [editingPersonel, setEditingPersonel] = useState<Personel | null>(null);
   const [confirmDeletePersonel, setConfirmDeletePersonel] = useState<Personel | null>(null);
   const [personelForm, setPersonelForm] = useState<Personel>({ ad_soyad: "", gorev: "İşçi", firma: "", is_aktif: true, sira: 0 });
@@ -263,26 +268,36 @@ export default function PersonelPuantajPage() {
 
   // ── Personel CRUD ──────────────────────────────────────────────────────────
   function startAddPersonel() {
+    setPersonelHata(null);
     setPersonelForm({ ad_soyad: "", gorev: "İşçi", firma: "", is_aktif: true, sira: personelList.length * 10 });
     setEditingPersonel(null);
     setAddingPersonel(true);
   }
 
   function startEditPersonel(p: Personel) {
-    setPersonelForm({ ...p });
+    setPersonelHata(null);
+    // Boş alanlar "" gider: kutu temizlenirse sunucuda da silinir.
+    setPersonelForm({ ...p, tc_kimlik_no: p.tc_kimlik_no ?? "", sgk_giris_tarihi: p.sgk_giris_tarihi ?? "", sgk_cikis_tarihi: p.sgk_cikis_tarihi ?? "", telefon: p.telefon ?? "" });
     setEditingPersonel(p);
     setAddingPersonel(false);
   }
 
   async function savePersonel() {
     if (!pid || !personelForm.ad_soyad) return;
+    setPersonelHata(null);
     // Taşeron seçilmediyse personel ana yükleniciye bağlıdır; eski serbest
     // firma metni temizlenir (bağ artık subcontractor_id ile tutulur).
     const body = personelForm.subcontractor_id ? personelForm : { ...personelForm, firma: "" };
-    if (editingPersonel?.id) {
-      await api(`/projects/${pid}/personnel/${editingPersonel.id}`, { method: "PATCH", body, projectId: pid });
-    } else {
-      await api(`/projects/${pid}/personnel`, { method: "POST", body, projectId: pid });
+    try {
+      if (editingPersonel?.id) {
+        await api(`/projects/${pid}/personnel/${editingPersonel.id}`, { method: "PATCH", body, projectId: pid });
+      } else {
+        await api(`/projects/${pid}/personnel`, { method: "POST", body, projectId: pid });
+      }
+    } catch (e) {
+      const alanlar = e instanceof RequestError ? Object.values(e.api?.details ?? {}) : [];
+      setPersonelHata(alanlar.length ? alanlar.join("; ") : e instanceof Error ? e.message : "Kaydedilemedi.");
+      return;
     }
     setAddingPersonel(false);
     setEditingPersonel(null);
@@ -528,7 +543,25 @@ export default function PersonelPuantajPage() {
                     </p>
                   )}
                 </div>
+                {([
+                  ["tc_kimlik_no", "T.C. Kimlik No", "text"],
+                  ["telefon", "Telefon", "tel"],
+                  ["sgk_giris_tarihi", "SGK Giriş Tarihi", "date"],
+                  ["sgk_cikis_tarihi", "SGK Çıkış Tarihi", "date"],
+                ] as const).map(([alan, etiket, tur]) => (
+                  <div key={alan}>
+                    <label className="text-xs text-beton-500 block mb-1">{etiket}</label>
+                    <input
+                      type={tur}
+                      maxLength={alan === "tc_kimlik_no" ? 11 : undefined}
+                      className={`${inpBase} w-full`}
+                      value={personelForm[alan] ?? ""}
+                      onChange={(e) => setPersonelForm((f) => ({ ...f, [alan]: e.target.value }))}
+                    />
+                  </div>
+                ))}
               </div>
+              {personelHata && <p className="mt-2 text-sm text-red-400">{personelHata}</p>}
               <div className="flex items-center gap-4 mt-3">
                 <label className="flex items-center gap-2 text-sm text-beton-300 cursor-pointer">
                   <input

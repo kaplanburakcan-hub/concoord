@@ -164,7 +164,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 	customReportsH := customreports.NewHandler(pool)
 
 	// --- Faz 21: Personel & Puantaj ---
-	personnelH := personnel.NewHandler(pool)
+	personnelH := personnel.NewHandler(pool, eval)
 
 	// --- Faz 22: Tedarikçi Ekstreler ---
 	statementsH := statements.NewHandler(pool, notifySvc)
@@ -693,6 +693,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			pr.Use(mw.Authenticate)
 			pr.With(mw.RequirePermission("reports.view")).Get("/projects/{projectID}/personnel", personnelH.ListPersonel)
 			pr.With(mw.RequirePermission("projects.edit")).Post("/projects/{projectID}/personnel", personnelH.CreatePersonel)
+			pr.With(mw.RequirePermission("projects.edit")).Post("/projects/{projectID}/personnel/import", personnelH.ImportPersonel)
 			pr.With(mw.RequirePermission("projects.edit")).Patch("/projects/{projectID}/personnel/{id}", personnelH.UpdatePersonel)
 			pr.With(mw.RequirePermission("projects.edit")).Delete("/projects/{projectID}/personnel/{id}", personnelH.DeletePersonel)
 			pr.With(mw.RequirePermission("reports.view")).Get("/projects/{projectID}/puantaj", personnelH.GetPuantaj)
