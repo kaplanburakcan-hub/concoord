@@ -30,6 +30,14 @@ const PROJE_TURU_DIGER = "__diger__";
 
 const PARA_BIRIMLERI = ["TRY", "EUR", "USD"];
 
+// Kaydetme hatasında sunucunun alan adlarının ekrandaki karşılığı.
+const ALAN_ADI: Record<string, string> = {
+  name: "Proje adı", currency: "Sözleşme para birimi", status: "Statü",
+  contractor_name: "Yüklenici", budget_total: "Yapım Bütçesi", contract_amount: "Sözleşme Bedeli",
+  accent_color: "Vurgu Rengi", site_handover_date: "Yer Teslim Tarihi",
+  client_rep_name: "İşveren Proje Sorumlusu", site_manager_name: "Şantiye Şefi",
+};
+
 type Milestone = {
   id: string;
   name: string;
@@ -231,7 +239,8 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
   useEffect(() => { vergiYukle(); }, [vergiYukle]);
 
   function duzenle() {
-    setF({ ...project, ulke: project.ulke || TURKIYE });
+    // Sunucu tarihi saatli döner; tarih kutusu yalnız YYYY-MM-DD gösterir.
+    setF({ ...project, ulke: project.ulke || TURKIYE, site_handover_date: project.site_handover_date?.slice(0, 10) });
     setTutar({ contract_amount: amountToInput(project.contract_amount), budget_total: amountToInput(project.budget_total) });
     setVergiDegisti(false);
     vergiYukle();
@@ -250,7 +259,9 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
       if (!f.site_manager_name?.trim()) fe.site_manager_name = "proje Aktif iken zorunlu";
     }
     setFieldErr(fe);
-    return Object.keys(fe).length === 0;
+    const tamam = Object.keys(fe).length === 0;
+    if (!tamam) setErr("Kaydedilemedi: işaretli zorunlu alanları doldurun.");
+    return tamam;
   }
 
   async function save() {
@@ -272,7 +283,7 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
           location: !adres || adres === eskiOto ? yeniOto : adres,
           currency: f.currency,
           status: f.status,
-          budget_total: tutar.budget_total === "" ? undefined : trToNumber(tutar.budget_total),
+          budget_total: project.budget_from_revision || tutar.budget_total === "" ? undefined : trToNumber(tutar.budget_total),
           contract_amount: tutar.contract_amount === "" ? undefined : trToNumber(tutar.contract_amount),
           accent_color: f.accent_color ?? "",
           site_handover_date: f.site_handover_date ?? "",
@@ -306,10 +317,15 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
       setEdit(false);
       setFieldErr({});
     } catch (e) {
-      if (e instanceof RequestError && e.api?.details) {
-        setFieldErr(e.api.details as Record<string, string>);
+      if (e instanceof RequestError && e.status === 409) {
+        setErr(`${e.message} Sayfayı yenileyip tekrar deneyin.`);
+      } else if (e instanceof RequestError && e.api?.details) {
+        const d = e.api.details as Record<string, string>;
+        setFieldErr(d);
+        // Alanın yanında hata satırı olmasa da neden mutlaka görünsün.
+        setErr(`Kaydedilemedi: ${Object.entries(d).map(([k, v]) => `${ALAN_ADI[k] ?? k}: ${v}`).join(" · ")}`);
       } else {
-        setErr("Kaydedilemedi (sürüm çakışması olabilir).");
+        setErr(e instanceof RequestError ? `Kaydedilemedi: ${e.message}` : "Kaydedilemedi.");
       }
     } finally {
       setBusy(false);
@@ -479,9 +495,15 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
         <MoneyInput testId="contract_amount" className={inp} value={tutar.contract_amount}
           onChange={(v) => setTutar((t) => ({ ...t, contract_amount: v }))} />
       </Field>
-      <Field label="Yapım Bütçesi (bütçe ekranından)">
-        <MoneyInput testId="budget_total" className={inp} value={tutar.budget_total}
+      <Field label="Yapım Bütçesi" error={fieldErr.budget_total}>
+        <MoneyInput testId="budget_total" className={`${inp} disabled:opacity-50 disabled:cursor-not-allowed`}
+          value={tutar.budget_total} disabled={project.budget_from_revision}
           onChange={(v) => setTutar((t) => ({ ...t, budget_total: v }))} />
+        <p className="mt-1 text-[11px] text-beton-500">
+          {project.budget_from_revision
+            ? <><Link to="/proje/butce" className="hover:underline">Proje Bütçesi</Link> ekranından güncellenir.</>
+            : "Henüz proje bütçesi yok; elle girilebilir."}
+        </p>
       </Field>
       <TaxFields value={vergi} disabled={!canVergi} onChange={(v) => { setVergi(v); setVergiDegisti(true); }} />
       <Field label="Statü">

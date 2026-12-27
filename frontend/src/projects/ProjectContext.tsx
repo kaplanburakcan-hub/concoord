@@ -11,6 +11,7 @@ export type Project = {
   client_name?: string;
   contractor_name?: string;
   budget_total?: number;
+  budget_from_revision?: boolean; // bütçe revizyonu var: künyede kilitli
   contract_amount?: number;
   currency: string;
   start_date?: string;

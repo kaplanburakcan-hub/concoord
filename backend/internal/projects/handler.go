@@ -72,7 +72,12 @@ type projectDTO struct {
 	Boylam     *float64  `json:"boylam,omitempty"`
 	RowVersion int       `json:"row_version"`
 	CreatedAt  time.Time `json:"created_at"`
+	// BudgetFromRevision — Yapım Bütçesi, Proje Bütçesi revizyonundan geliyor;
+	// künyede elle değiştirilemez. Yalnız tekil proje yanıtlarında doldurulur.
+	BudgetFromRevision bool `json:"budget_from_revision"`
 }
+
+const budgetRevisionExists = `SELECT EXISTS(SELECT 1 FROM project_budgets WHERE project_id=$1)`
 
 const projectCols = `id, code, name, location, client_name, contractor_name, budget_total::float8, contract_amount::float8,
 	currency, start_date, end_date, status, accent_color,
@@ -298,6 +303,10 @@ func (h *Handler) GetProject(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r)
 		return
 	}
+	if err := h.pool.QueryRow(r.Context(), budgetRevisionExists, pid).Scan(&p.BudgetFromRevision); err != nil {
+		httpx.Internal(w, r)
+		return
+	}
 	httpx.JSON(w, http.StatusOK, map[string]interface{}{"project": p})
 }
 
@@ -420,21 +429,18 @@ func (h *Handler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		contractorName = &trimmed
 	}
 	budget := before.BudgetTotal
+	var revVar bool
+	if err := tx.QueryRow(r.Context(), budgetRevisionExists, pid).Scan(&revVar); err != nil {
+		httpx.Internal(w, r)
+		return
+	}
 	if req.BudgetTotal != nil {
 		// Yapım bütçesi bütçe revizyonlarından türetilir: revizyon varken elle
 		// değiştirilemez (değer bütçe ekranındaki son revizyonla senkron kalır).
 		degisti := before.BudgetTotal == nil || *before.BudgetTotal != *req.BudgetTotal
-		if degisti {
-			var revVar bool
-			if err := tx.QueryRow(r.Context(),
-				`SELECT EXISTS(SELECT 1 FROM project_budgets WHERE project_id=$1)`, pid).Scan(&revVar); err != nil {
-				httpx.Internal(w, r)
-				return
-			}
-			if revVar {
-				httpx.ValidationFailed(w, r, map[string]string{"budget_total": "Yapım bütçesi Proje Bütçesi ekranındaki son revizyondan gelir; buradan değiştirilemez"})
-				return
-			}
+		if degisti && revVar {
+			httpx.ValidationFailed(w, r, map[string]string{"budget_total": "Yapım bütçesi Proje Bütçesi ekranındaki son revizyondan gelir; buradan değiştirilemez"})
+			return
 		}
 		budget = req.BudgetTotal
 	}
@@ -567,6 +573,7 @@ func (h *Handler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r)
 		return
 	}
+	after.BudgetFromRevision = revVar
 	// Konum ya da koordinat değiştiyse eski harita kaldırılıp yenisi
 	// arka planda yakalanır; değişmediyse ve harita yoksa bir kez üretilir.
 	mapStale := konumDegisti || !floatEq(before.Enlem, after.Enlem) || !floatEq(before.Boylam, after.Boylam)

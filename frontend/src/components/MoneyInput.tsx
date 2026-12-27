@@ -3,8 +3,8 @@ import { formatTRAmount } from "../lib/money";
 
 // Yazdıkça binlik ayraç koyan tutar alanı. Ortadan düzeltme yapılırken imleç
 // sona atlamasın diye imlecin solundaki rakam/virgül sayısı korunur.
-export default function MoneyInput({ value, onChange, className, testId, placeholder }: {
-  value: string; onChange: (v: string) => void; className: string; testId?: string; placeholder?: string;
+export default function MoneyInput({ value, onChange, className, testId, placeholder, disabled }: {
+  value: string; onChange: (v: string) => void; className: string; testId?: string; placeholder?: string; disabled?: boolean;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   const anlamli = useRef<number | null>(null);
@@ -27,6 +27,7 @@ export default function MoneyInput({ value, onChange, className, testId, placeho
       inputMode="decimal"
       autoComplete="off"
       data-testid={testId}
+      disabled={disabled}
       placeholder={placeholder}
       className={`${className} tabular-nums`}
       value={value}
