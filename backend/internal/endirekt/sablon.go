@@ -21,6 +21,10 @@ var Kategoriler = []Kategori{
 	{"merkez", "Merkez genel gider yansıtma", "C1"},
 }
 
+// aylikKategoriler: kalemleri iş boyunca her ay tekrarlanan başlıklar; yeni
+// kalemlerde "iş süresince" varsayılan açıktır.
+var aylikKategoriler = []string{"proje_personel", "dolayli_personel", "arac_makine", "santiye_genel", "konaklama", "merkez"}
+
 type sablonBolum struct {
 	kategori, bolum, birim string
 	adlar                  []string

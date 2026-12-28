@@ -6,6 +6,7 @@ package endirekt
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -41,6 +42,7 @@ type Kalem struct {
 	Birim       string   `json:"birim"`
 	Miktar      *float64 `json:"miktar"`
 	Sure        *float64 `json:"sure"`
+	IsSuresince bool     `json:"is_suresince"`
 	BirimFiyat  *float64 `json:"birim_fiyat"`
 	Planlanan   float64  `json:"planlanan"`
 	Gerceklesen float64  `json:"gerceklesen"`
@@ -56,8 +58,47 @@ type Gider struct {
 	OdemeTarihi string  `json:"odeme_tarihi"`
 }
 
-// planlananSQL — süre boşsa tek seferlik kalemdir (çarpan 1).
-const planlananSQL = `round(COALESCE(k.miktar,0) * COALESCE(k.sure,1) * COALESCE(k.birim_fiyat,0), 2)`
+// planlananSQL — $2 işin süresi (ay; bilinmiyorsa NULL). "İş süresince" kalemde
+// çarpan işin süresidir; birimi "ay" olanda miktar zaten aydır, ayrıca sorulmaz.
+// Süre boşsa kalem tek seferliktir (çarpan 1).
+const planlananSQL = `round(
+	CASE WHEN k.is_suresince AND k.birim='ay' AND $2::int IS NOT NULL THEN 1 ELSE COALESCE(k.miktar,0) END
+	* COALESCE(CASE WHEN k.is_suresince THEN $2::int END, k.sure, 1)
+	* COALESCE(k.birim_fiyat,0), 2)`
+
+// IsSuresi: işin süresi ve hangi kayıttan alındığı.
+type IsSuresi struct {
+	Ay     *int   `json:"ay"`
+	Gun    int    `json:"gun"`
+	Kaynak string `json:"kaynak"`
+}
+
+// ayaCevir: gün sayısını en yakın tam aya yuvarlar (en az 1).
+func ayaCevir(gun int) int {
+	return max(1, int(math.Round(float64(gun)/30.4375)))
+}
+
+// isSuresi — ana sözleşmedeki iş süresi ile proje başlangıç–bitiş tarihlerinden
+// uzun olanı; süre uzatımı hangisine işlenmişse hesaba girer.
+func (h *Handler) isSuresi(ctx context.Context, pid uuid.UUID) (IsSuresi, error) {
+	var sozlesme, proje int
+	err := h.pool.QueryRow(ctx, `
+		SELECT COALESCE((SELECT max(is_suresi_gun) FROM project_main_contracts WHERE project_id=$1),0),
+		       COALESCE((SELECT end_date - start_date FROM projects WHERE id=$1),0)`, pid).Scan(&sozlesme, &proje)
+	if err != nil {
+		return IsSuresi{}, err
+	}
+	s := IsSuresi{Gun: sozlesme, Kaynak: "Ana Sözleşme iş süresi"}
+	if proje > sozlesme {
+		s = IsSuresi{Gun: proje, Kaynak: "proje başlangıç–bitiş tarihleri"}
+	}
+	if s.Gun <= 0 {
+		return IsSuresi{}, nil
+	}
+	ay := ayaCevir(s.Gun)
+	s.Ay = &ay
+	return s, nil
+}
 
 func parseID(w http.ResponseWriter, r *http.Request, p string) (uuid.UUID, bool) {
 	id, err := uuid.Parse(chi.URLParam(r, p))
@@ -105,12 +146,17 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	sure, err := h.isSuresi(r.Context(), pid)
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
 	rows, err := h.pool.Query(r.Context(), `
-		SELECT k.id::text, k.kategori, k.bolum, k.ad, k.birim, k.miktar::float8, k.sure::float8, k.birim_fiyat::float8,
+		SELECT k.id::text, k.kategori, k.bolum, k.ad, k.birim, k.miktar::float8, k.sure::float8, k.is_suresince, k.birim_fiyat::float8,
 		       `+planlananSQL+`::float8,
 		       COALESCE((SELECT sum(g.tutar) FROM endirekt_giderleri g WHERE g.kalem_id=k.id),0)::float8
 		FROM endirekt_kalemleri k
-		WHERE k.project_id=$1 ORDER BY k.sira, k.created_at, k.ad`, pid)
+		WHERE k.project_id=$1 ORDER BY k.sira, k.created_at, k.ad`, pid, sure.Ay)
 	if err != nil {
 		httpx.Internal(w, r)
 		return
@@ -123,7 +169,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	if list == nil {
 		list = []Kalem{}
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"kategoriler": Kategoriler, "kalemler": list})
+	httpx.JSON(w, http.StatusOK, map[string]any{"kategoriler": Kategoriler, "kalemler": list, "is_suresi": sure})
 }
 
 // Sablon — standart kalem listesini projeye ekler; var olanlar atlanır.
@@ -140,9 +186,9 @@ func (h *Handler) Sablon(w http.ResponseWriter, r *http.Request) {
 				for _, ad := range s.adlar {
 					sira += 10
 					tag, err := tx.Exec(r.Context(), `
-						INSERT INTO endirekt_kalemleri (project_id, kategori, bolum, ad, birim, sira)
-						VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
-						pid, s.kategori, s.bolum, ad, s.birim, sira)
+						INSERT INTO endirekt_kalemleri (project_id, kategori, bolum, ad, birim, sira, is_suresince)
+						VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
+						pid, s.kategori, s.bolum, ad, s.birim, sira, slices.Contains(aylikKategoriler, s.kategori))
 					if err != nil {
 						return err
 					}
@@ -167,6 +213,8 @@ type kalemReq struct {
 	Miktar     *float64 `json:"miktar"`
 	Sure       *float64 `json:"sure"`
 	BirimFiyat *float64 `json:"birim_fiyat"`
+	// Gönderilmezse: yeni kalemde başlığa göre, güncellemede eski değer.
+	IsSuresince *bool `json:"is_suresince"`
 }
 
 func kalemDenetle(k *kalemReq) map[string]string {
@@ -216,18 +264,20 @@ func (h *Handler) SaveKalem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := h.yaz(r.Context(), "endirekt_kalemleri", id.String(), action,
-		map[string]interface{}{"ad": k.Ad, "miktar": k.Miktar, "sure": k.Sure, "birim_fiyat": k.BirimFiyat},
+		map[string]interface{}{"ad": k.Ad, "miktar": k.Miktar, "sure": k.Sure, "birim_fiyat": k.BirimFiyat, "is_suresince": k.IsSuresince},
 		func(tx pgx.Tx) error {
 			if action == audit.ActionInsert {
 				_, err := tx.Exec(r.Context(), `
-					INSERT INTO endirekt_kalemleri (id, project_id, kategori, bolum, ad, birim, miktar, sure, birim_fiyat, sira)
-					SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9, COALESCE(max(sira),0)+10 FROM endirekt_kalemleri WHERE project_id=$2`,
-					id, pid, k.Kategori, k.Bolum, k.Ad, k.Birim, k.Miktar, k.Sure, k.BirimFiyat)
+					INSERT INTO endirekt_kalemleri (id, project_id, kategori, bolum, ad, birim, miktar, sure, birim_fiyat, is_suresince, sira)
+					SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,COALESCE($10::boolean,$11), COALESCE(max(sira),0)+10 FROM endirekt_kalemleri WHERE project_id=$2`,
+					id, pid, k.Kategori, k.Bolum, k.Ad, k.Birim, k.Miktar, k.Sure, k.BirimFiyat,
+					k.IsSuresince, slices.Contains(aylikKategoriler, k.Kategori))
 				return err
 			}
 			tag, err := tx.Exec(r.Context(), `
-				UPDATE endirekt_kalemleri SET bolum=$3, ad=$4, birim=$5, miktar=$6, sure=$7, birim_fiyat=$8
-				WHERE id=$1 AND project_id=$2`, id, pid, k.Bolum, k.Ad, k.Birim, k.Miktar, k.Sure, k.BirimFiyat)
+				UPDATE endirekt_kalemleri SET bolum=$3, ad=$4, birim=$5, miktar=$6, sure=$7, birim_fiyat=$8,
+					is_suresince=COALESCE($9::boolean, is_suresince)
+				WHERE id=$1 AND project_id=$2`, id, pid, k.Bolum, k.Ad, k.Birim, k.Miktar, k.Sure, k.BirimFiyat, k.IsSuresince)
 			if err == nil && tag.RowsAffected() == 0 {
 				return pgx.ErrNoRows
 			}

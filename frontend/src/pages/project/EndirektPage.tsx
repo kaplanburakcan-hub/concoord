@@ -12,7 +12,7 @@ import EndirektGiderler from "./EndirektGiderler";
 type Kategori = { kod: string; ad: string; butce_kodu: string };
 export type Kalem = {
   id: string; kategori: string; bolum: string; ad: string; birim: string;
-  miktar: number | null; sure: number | null; birim_fiyat: number | null;
+  miktar: number | null; sure: number | null; is_suresince: boolean; birim_fiyat: number | null;
   planlanan: number; gerceklesen: number;
 };
 
@@ -22,6 +22,7 @@ export function hataMetni(e: unknown): string {
   const d = e instanceof RequestError ? Object.values(e.api?.details ?? {}) : [];
   return d.length ? d.join("; ") : e instanceof Error ? e.message : "İşlem başarısız.";
 }
+type IsSuresi = { ay: number | null; gun: number; kaynak: string };
 const toplam = (ks: Kalem[], alan: "planlanan" | "gerceklesen") => ks.reduce((s, k) => s + Math.round(k[alan] * 100), 0) / 100;
 // Proje personeli (bütçe B2): birim fiyat aylık brüt maaştır.
 const PERSONEL_BUTCE_KODU = "B2";
@@ -35,6 +36,7 @@ export default function EndirektPage() {
   const duzenler = can("budget.edit");
   const [kategoriler, setKategoriler] = useState<Kategori[]>([]);
   const [kalemler, setKalemler] = useState<Kalem[]>([]);
+  const [isSuresi, setIsSuresi] = useState<IsSuresi | null>(null);
   const [yuklendi, setYuklendi] = useState(false);
   const [acik, setAcik] = useState<Set<string>>(new Set());
   const [sadeceGirilen, setSadeceGirilen] = useState(false);
@@ -45,9 +47,10 @@ export default function EndirektPage() {
   const yukle = useCallback(async () => {
     if (!pid) return;
     try {
-      const r = await api<{ kategoriler: Kategori[]; kalemler: Kalem[] }>(`/projects/${pid}/endirekt`, { projectId: pid });
+      const r = await api<{ kategoriler: Kategori[]; kalemler: Kalem[]; is_suresi?: IsSuresi }>(`/projects/${pid}/endirekt`, { projectId: pid });
       setKategoriler(r.kategoriler);
       setKalemler(r.kalemler);
+      setIsSuresi(r.is_suresi ?? null);
     } catch (e) {
       setErr(hataMetni(e));
     } finally {
@@ -111,6 +114,18 @@ export default function EndirektPage() {
         {kart("Kalan", plan - gercek, plan - gercek < 0 ? "text-red-500" : "text-green-600")}
       </div>
 
+      {isSuresi?.ay ? (
+        <p className="rounded-lg border border-beton-800 bg-beton-900 px-4 py-2 text-sm text-beton-300">
+          İşin süresi: <b className="text-beton-100">{isSuresi.ay} ay</b> ({isSuresi.gun} gün, {isSuresi.kaynak}).
+          “İş süresince” işaretli kalemler bu süreyle çarpılır.
+        </p>
+      ) : (
+        <p className="rounded-lg border border-emniyet-500/40 bg-emniyet-500/10 px-4 py-2 text-sm text-beton-200">
+          İşin süresi tanımlı değil. Proje Bilgileri'ne başlangıç ve bitiş tarihi ya da Ana Sözleşme'ye iş süresi girin;
+          o zamana kadar süre elle girilen değerdir (boşsa 1).
+        </p>
+      )}
+
       <div className="flex flex-wrap items-center gap-3">
         <input className={inp + " w-56"} placeholder="Kalem ara…" value={ara} onChange={(e) => setAra(e.target.value)} />
         <label className="flex items-center gap-2 text-sm text-beton-300">
@@ -152,7 +167,7 @@ export default function EndirektPage() {
                     <tbody key={b}>
                       {b && <tr><td colSpan={8} className="bg-beton-950/40 px-4 py-1 text-xs font-semibold text-beton-400">{b}</td></tr>}
                       {gorunen.filter((k) => k.bolum === b).map((k) => (
-                        <KalemSatiri key={`${k.id}:${k.miktar}:${k.sure}:${k.birim_fiyat}:${k.ad}`} k={k} pid={pid} duzenler={duzenler}
+                        <KalemSatiri key={`${k.id}:${k.miktar}:${k.sure}:${k.is_suresince}:${k.birim_fiyat}:${k.ad}`} isAy={isSuresi?.ay ?? null} k={k} pid={pid} duzenler={duzenler}
                           istek={istek} yukle={yukle} fiyatAdi={c.butce_kodu === PERSONEL_BUTCE_KODU ? "brüt maaş" : "birim fiyat"} />
                       ))}
                     </tbody>
@@ -173,8 +188,8 @@ export default function EndirektPage() {
 
 type Istek = (yol: string, method: "POST" | "DELETE", body?: unknown) => Promise<boolean>;
 
-function KalemSatiri({ k, pid, duzenler, istek, yukle, fiyatAdi }: {
-  k: Kalem; pid: string; duzenler: boolean; istek: Istek; yukle: () => Promise<void>; fiyatAdi: string;
+function KalemSatiri({ k, pid, duzenler, istek, yukle, fiyatAdi, isAy }: {
+  k: Kalem; pid: string; duzenler: boolean; istek: Istek; yukle: () => Promise<void>; fiyatAdi: string; isAy: number | null;
 }) {
   const [ad, setAd] = useState(k.ad);
   const [miktar, setMiktar] = useState(metin(k.miktar));
@@ -183,12 +198,18 @@ function KalemSatiri({ k, pid, duzenler, istek, yukle, fiyatAdi }: {
   const [giderAcik, setGiderAcik] = useState(false);
   const [adDuzenle, setAdDuzenle] = useState(false);
 
+  // İş süresince kalemde süre işten gelir; birimi "ay" olanda miktar da sorulmaz.
+  const suresince = k.is_suresince && isAy != null;
+  const miktarSorulmaz = suresince && k.birim === "ay";
+  const govde = () => ({ id: k.id, kategori: k.kategori, bolum: k.bolum, ad, birim: k.birim,
+    miktar: sayi(miktar), sure: sayi(sure), birim_fiyat: sayi(fiyat), is_suresince: k.is_suresince });
+
   // Odak satırdan çıkınca, değişiklik varsa kaydedilir.
   function kaydet(e: React.FocusEvent<HTMLTableRowElement>) {
     if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
     const yeni = { miktar: sayi(miktar), sure: sayi(sure), birim_fiyat: sayi(fiyat) };
     if (ad.trim() === k.ad && yeni.miktar === k.miktar && yeni.sure === k.sure && yeni.birim_fiyat === k.birim_fiyat) return;
-    istek("/kalemler", "POST", { id: k.id, kategori: k.kategori, bolum: k.bolum, ad, birim: k.birim, ...yeni });
+    istek("/kalemler", "POST", govde());
   }
 
   const sayiKutusu = (v: string, set: (s: string) => void, etiket: string) => (
@@ -210,8 +231,19 @@ function KalemSatiri({ k, pid, duzenler, istek, yukle, fiyatAdi }: {
           )}
         </td>
         <td className="whitespace-nowrap px-3 text-left text-beton-400">{k.birim}</td>
-        <td className="px-2 text-right">{sayiKutusu(miktar, setMiktar, "miktar")}</td>
-        <td className="px-2 text-right">{sayiKutusu(sure, setSure, "süre")}</td>
+        <td className="px-2 text-right">{miktarSorulmaz ? <span className="text-beton-500">—</span> : sayiKutusu(miktar, setMiktar, "miktar")}</td>
+        <td className="px-2 text-right">
+          <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+            <label className="flex items-center gap-1 text-xs text-beton-400">
+              <input type="checkbox" checked={k.is_suresince} disabled={!duzenler} aria-label={`${k.ad} iş süresince`}
+                onChange={(e) => istek("/kalemler", "POST", { ...govde(), is_suresince: e.target.checked })} />
+              İş süresince
+            </label>
+            {suresince
+              ? <span className="inline-block w-16 pr-2 text-right tabular-nums text-beton-100">{isAy}</span>
+              : sayiKutusu(sure, setSure, "süre")}
+          </div>
+        </td>
         <td className="px-3">
           <div className="flex items-center justify-end gap-1.5" aria-label={fiyatAdi}>
             <MoneyInput className={inp + " w-28 text-right"} testId={`fiyat-${k.id}`} value={fiyat} disabled={!duzenler} onChange={setFiyat} />
