@@ -8,6 +8,8 @@ import OranInput from "../../components/OranInput";
 import EndirekttenAl, { endirektTutarlari } from "./EndirekttenAl";
 import ButceTaslaklari, { type Taslak, type TaslakVerisi } from "./ButceTaslaklari";
 import { amountToInput, trToNumber } from "../../lib/money";
+import KalemTablosu from "./KalemTablosu";
+import { fiyatlariDoldur, turet, type Fiyatlar, type KayitliFiyatlar, type KesifKalemi } from "./kalemButce";
 
 type Line = {
   group_code: string;
@@ -33,7 +35,11 @@ type Current = {
   lines: Line[];
   summary: Summary;
   is_template: boolean;
+  item_prices?: Record<string, number> | null;
 };
+
+type Sekme = "karsilastirma" | "direkt" | "endirekt";
+const SEKMELER: [Sekme, string][] = [["karsilastirma", "Karşılaştırma"], ["direkt", "Direkt maliyet"], ["endirekt", "Endirekt ve diğer"]];
 
 type RevisionRow = { revision_no: number; reason: string; created_at: string; summary: Summary };
 
@@ -130,9 +136,15 @@ export default function ButcePage() {
   const [taslakAdi, setTaslakAdi] = useState("");
   const [bilgi, setBilgi] = useState<string | null>(null);
   // Son yüklenen/kaydedilen hâl; kaydedilmemiş değişiklik uyarısı için.
-  const [temiz, setTemiz] = useState("");
+  const [temiz, setTemiz] = useState<string | null>(null);
+  // Neyin düzenlendiği: taslak, onaylı bütçenin revizyonu ya da hiçbiri (kilitli).
+  const [duzen, setDuzen] = useState<"taslak" | "revizyon" | null>(null);
+  const [sekme, setSekme] = useState<Sekme>("karsilastirma");
+  const [kalemler, setKalemler] = useState<KesifKalemi[]>([]);
+  const [fiyatlar, setFiyatlar] = useState<Fiyatlar | null>(null);
 
-  function fillFrom(d: Current) {
+  function fillFrom(d: Current & { item_prices?: KayitliFiyatlar }, liste = kalemler) {
+    setFiyatlar(d.item_prices && liste.length ? fiyatlariDoldur(liste, d.item_prices) : null);
     const a: Record<string, string> = {};
     const r: Record<string, string> = {};
     const n: Record<string, string> = {};
@@ -151,19 +163,22 @@ export default function ButcePage() {
     if (!pid) return;
     setLoadErr(null);
     try {
-      const [d, g] = await Promise.all([
+      const [k, d, g] = await Promise.all([
+        api<{ items: KesifKalemi[] }>(`/projects/${pid}/survey-items`, { projectId: pid }).then((r) => r.items ?? []).catch(() => []),
         api<Current>(`/projects/${pid}/budget`),
         api<{ revisions: RevisionRow[] }>(`/projects/${pid}/budget/revisions`),
       ]);
+      setKalemler(k);
       setData(d);
-      fillFrom(d);
+      fillFrom(d, k);
+      setDuzen(null);
       setGecmis(g.revisions);
       setReason("");
       setEkle(null);
       setAcik(null);
       setTaslakAdi("");
       setBilgi(null);
-      setTemiz("");
+      setTemiz(null);
       setTaslaklar(can("budget.view") ? await api<TaslakVerisi<Line>>(`/projects/${pid}/budget/drafts`) : null);
     } catch (e) {
       setLoadErr(e instanceof RequestError ? e.message : "Bütçe yüklenemedi.");
@@ -172,7 +187,15 @@ export default function ButcePage() {
 
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [pid]);
 
-  const hesap = useMemo(() => hesapla(draft, amounts, rates), [draft, amounts, rates]);
+  // Kalem bazında fiyatlanan bütçede disiplin satırları kalemlerden türetilir.
+  const fiyatOku = (id: string) => trToNumber(fiyatlar?.[id] ?? "") || 0;
+  const eff = useMemo(
+    () => fiyatlar && kalemler.length
+      ? turet(draft, amounts, kalemler, (k) => (k.id in fiyatlar ? trToNumber(fiyatlar[k.id]) || 0 : k.birim_fiyat))
+      : { satirlar: draft, tutarlar: amounts, turetilen: new Set<string>(), dusenAltKalem: 0 },
+    [draft, amounts, kalemler, fiyatlar],
+  );
+  const hesap = useMemo(() => hesapla(eff.satirlar, eff.tutarlar, rates), [eff, rates]);
 
   function kodVarMi(kod: string) {
     return draft.some((l) => l.line_code === kod);
@@ -245,8 +268,8 @@ export default function ButcePage() {
 
   // Düzenlenen bütçenin sunucuya gönderilen hâli.
   function satirGovdesi() {
-    return draft.map((l) => {
-      const altli = draft.some((c) => c.parent_code === l.line_code);
+    return eff.satirlar.map((l) => {
+      const altli = eff.satirlar.some((c) => c.parent_code === l.line_code);
       return {
         group_code: l.group_code,
         line_code: l.line_code,
@@ -254,11 +277,19 @@ export default function ButcePage() {
         name: names[l.line_code] ?? l.name,
         kind: l.kind,
         rate_pct: l.kind === "percent" ? oran(rates[l.line_code]) : null,
-        amount: l.kind === "amount" && !altli ? trToNumber(amounts[l.line_code] ?? "") || 0 : 0,
+        amount: l.kind === "amount" && !altli ? trToNumber(eff.tutarlar[l.line_code] ?? "") || 0 : 0,
         note: notes[l.line_code] ?? "",
       };
     });
   }
+
+  const fiyatGovdesi = () => fiyatlar && kalemler.length
+    ? Object.fromEntries(kalemler.map((k) => [k.id, k.id in fiyatlar ? fiyatOku(k.id) : k.birim_fiyat]))
+    : null;
+  const anlik = () => JSON.stringify([satirGovdesi(), fiyatGovdesi()]);
+
+  // Açılan/kaydedilen hâli bir sonraki çizimde referans al.
+  useEffect(() => { if (temiz === null && data) setTemiz(anlik()); });
 
   const hataMetni = (e: unknown, varsayilan: string) =>
     e instanceof RequestError && e.api?.details
@@ -267,12 +298,14 @@ export default function ButcePage() {
 
   async function kaydet() {
     if (!pid || !data) return;
+    if (duzen === "taslak" && !data.is_template
+      && !window.confirm(`${taslakAdi || "Bu taslak"} onaylı bütçe olacak. Devam edilsin mi?`)) return;
     setErr(null);
     setBusy(true);
     try {
       // İlk onayda gerekçe alanı yoktur; hangi taslaktan geldiği yazılır.
       const gerekce = reason || (acik ? `${acik.name} onaylandı` : "");
-      await api(`/projects/${pid}/budget/revisions`, { method: "POST", body: { reason: gerekce, lines: satirGovdesi() } });
+      await api(`/projects/${pid}/budget/revisions`, { method: "POST", body: { reason: gerekce, lines: satirGovdesi(), item_prices: fiyatGovdesi() } });
       await load();
     } catch (e) {
       setErr(hataMetni(e, "Bütçe kaydedilemedi."));
@@ -281,20 +314,22 @@ export default function ButcePage() {
     }
   }
 
-  const degisti = () => temiz !== "" && JSON.stringify(satirGovdesi()) !== temiz;
+  const degisti = () => duzen !== null && temiz !== null && anlik() !== temiz;
   const vazgecilsin = () => !degisti() || window.confirm("Kaydedilmemiş değişiklikler kaybolacak. Devam edilsin mi?");
   const taslaklariYenile = async () => setTaslaklar(await api<TaslakVerisi<Line>>(`/projects/${pid}/budget/drafts`));
 
   function taslagiAc(t: Taslak<Line>) {
     if (!data || !vazgecilsin()) return;
-    fillFrom({ ...data, lines: t.lines });
+    fillFrom({ ...data, lines: t.lines, item_prices: (t as { item_prices?: KayitliFiyatlar }).item_prices });
+    setDuzen("taslak");
+    setSekme("direkt");
     setAcik(t);
     setTaslakAdi(t.name);
     setReason(`${t.name} onaylandı`);
-    setTemiz("");
+    setTemiz(null);
     setEkle(null);
     setErr(null);
-    setBilgi(`${t.name} düzenleniyor.`);
+    setBilgi(null);
   }
 
   // Yeni taslak onaylı bütçeden (yoksa şablondan) başlar, endirektler sayfadan gelir.
@@ -302,10 +337,14 @@ export default function ButcePage() {
     if (!pid || !data || !vazgecilsin()) return;
     setErr(null);
     fillFrom(data);
+    // Yeni taslak kalem bazındadır: onaylıda fiyat yoksa keşif fiyatıyla dolar.
+    if (kalemler.length) setFiyatlar(fiyatlariDoldur(kalemler, data.item_prices));
+    setDuzen("taslak");
+    setSekme("direkt");
     setAcik(null);
     setTaslakAdi("");
     setReason("");
-    setTemiz("");
+    setTemiz(null);
     setEkle(null);
     try {
       const a = await endirektTutarlari(pid, data.lines);
@@ -325,14 +364,15 @@ export default function ButcePage() {
       // Yeni kopyada açık taslağın adı tekrar edilmez; boş adı sunucu numaralandırır.
       const ad = yeni && acik && taslakAdi === acik.name ? "" : taslakAdi;
       const r = await api<{ id: string; name: string }>(`/projects/${pid}/budget/drafts`, {
-        method: "POST", body: { id: yeni ? "" : acik?.id ?? "", name: ad, lines },
+        method: "POST", body: { id: yeni ? "" : acik?.id ?? "", name: ad, lines, item_prices: fiyatGovdesi() },
       });
       const v = await api<TaslakVerisi<Line>>(`/projects/${pid}/budget/drafts`);
       setTaslaklar(v);
       setAcik(v.drafts.find((t) => t.id === r.id) ?? null);
       setTaslakAdi(r.name);
       setReason(`${r.name} onaylandı`);
-      setTemiz(JSON.stringify(lines));
+      setTemiz(anlik());
+      setDuzen("taslak");
       setBilgi(`${r.name} kaydedildi.`);
     } catch (e) {
       setErr(hataMetni(e, "Taslak kaydedilemedi."));
@@ -346,11 +386,24 @@ export default function ButcePage() {
     setErr(null);
     try {
       await api(`/projects/${pid}/budget/drafts/${t.id}`, { method: "DELETE" });
-      if (acik?.id === t.id) { setAcik(null); setTaslakAdi(""); setReason(""); setBilgi(null); }
+      if (acik?.id === t.id) kapat(true);
       await taslaklariYenile();
     } catch (e) {
       setErr(hataMetni(e, "Taslak silinemedi."));
     }
+  }
+
+  // Düzenlemeyi bırakıp onaylı bütçeye döner.
+  function kapat(sormadan = false) {
+    if (!data || (!sormadan && !vazgecilsin())) return;
+    fillFrom(data);
+    setDuzen(null); setAcik(null); setTaslakAdi(""); setReason(""); setBilgi(null); setErr(null); setEkle(null); setTemiz(null);
+  }
+
+  function revizeEt() {
+    if (!data) return;
+    fillFrom(data);
+    setDuzen("revizyon"); setAcik(null); setReason(""); setBilgi(null); setErr(null); setTemiz(null);
   }
 
   if (!current) return <p className="p-6 text-beton-400">Önce bir proje seçin.</p>;
@@ -358,10 +411,11 @@ export default function ButcePage() {
   if (!data) return <p className="p-6 text-beton-400">Yükleniyor…</p>;
 
   const revizyonVar = !data.is_template;
+  const yazilir = canEdit && (!revizyonVar || duzen !== null);
 
   // Kalem ekleme formu: ana grup altında ya da bir üst kalemin altında açılır.
   function ekleFormu(ustKod: string, grup: string) {
-    if (!canEdit || !ekle || ekle.grup !== grup || ekle.ust !== ustKod) return null;
+    if (!yazilir || !ekle || ekle.grup !== grup || ekle.ust !== ustKod) return null;
     const altMi = ustKod !== "";
     return (
       <div className={`grid grid-cols-12 gap-3 items-center px-4 py-2 bg-beton-950/40 ${altMi ? "pl-10" : ""}`}>
@@ -392,15 +446,16 @@ export default function ButcePage() {
 
   function satirGoster(l: Line, altMi: boolean) {
     const kod = l.line_code;
-    const altlar = draft.filter((c) => c.parent_code === kod);
+    const altlar = eff.satirlar.filter((c) => c.parent_code === kod);
+    const turetildi = eff.turetilen.has(kod);
     const ustVar = altlar.length > 0;
     const tutar = hesap.tutar[kod] ?? 0;
-    const girilmedi = !ustVar && l.kind === "amount" && !trToNumber(amounts[kod] ?? "");
+    const girilmedi = !ustVar && !turetildi && l.kind === "amount" && !trToNumber(amounts[kod] ?? "");
     return (
       <div className={`grid grid-cols-12 gap-3 items-center px-4 py-2 ${altMi ? "bg-beton-950/40" : ""}`}>
         <div className={`col-span-4 text-sm text-beton-300 flex items-center gap-2 ${altMi ? "pl-6" : ""}`}>
           <span className="text-beton-500 text-xs w-12 shrink-0">{kod}</span>
-          {canEdit ? (
+          {yazilir ? (
             <input className={inputCls.replace("text-right", "text-left")} value={names[kod] ?? ""}
               onChange={(e) => setNames({ ...names, [kod]: e.target.value })} />
           ) : (
@@ -411,24 +466,26 @@ export default function ButcePage() {
         </div>
         <div className="col-span-3">
           {l.kind === "percent" ? (
-            <OranInput className={inputCls} value={rates[kod] ?? ""} disabled={!canEdit}
+            <OranInput className={inputCls} value={rates[kod] ?? ""} disabled={!yazilir}
               onChange={(v) => setRates({ ...rates, [kod]: v })} />
           ) : ustVar ? (
             <div className="text-right text-xs text-beton-500 pr-1">alt kalemlerden</div>
-          ) : (
+          ) : turetildi ? (
+            <div className="text-right text-xs text-beton-500 pr-1">kalemlerden</div>
+          ) : !yazilir ? null : (
             <MoneyInput className={inputCls} value={amounts[kod] ?? ""} testId={kod}
               onChange={(v) => setAmounts({ ...amounts, [kod]: v })} />
           )}
         </div>
         <div className="col-span-2 text-right text-sm text-beton-200">{para(tutar)} TL</div>
         <input className={`${inputCls.replace("text-right", "text-left")} col-span-2`} placeholder="Not"
-          value={notes[kod] ?? ""} disabled={!canEdit}
+          value={notes[kod] ?? ""} disabled={!yazilir}
           onChange={(e) => setNotes({ ...notes, [kod]: e.target.value })} />
         <div className="col-span-1 flex flex-col items-end gap-1 text-xs">
-          {canEdit && (
+          {yazilir && !turetildi && (
             <button type="button" onClick={() => satirSil(kod)} className="text-red-400 hover:underline">Sil</button>
           )}
-          {canEdit && !altMi && l.kind === "amount" && (
+          {yazilir && !turetildi && !altMi && l.kind === "amount" && (
             <button type="button" onClick={() => setEkle({ grup: l.group_code, ust: kod, ad: "", tur: "amount", oran: "" })}
               className="text-emniyet-400 hover:underline">+ Alt</button>
           )}
@@ -461,14 +518,122 @@ export default function ButcePage() {
         </div>
       </div>
 
-      {taslaklar && (
+      <nav className="flex gap-5 border-b border-beton-800">
+        {SEKMELER.map(([k, ad]) => (
+          <button key={k} type="button" onClick={() => setSekme(k)}
+            className={`-mb-px border-b-2 pb-2 text-sm ${sekme === k ? "border-emniyet-500 font-semibold text-beton-100" : "border-transparent text-beton-400"}`}>
+            {ad}
+          </button>
+        ))}
+      </nav>
+
+      {/* Neyin görüldüğü/düzenlendiği her sekmede yazar. */}
+      <div className={`rounded-lg border px-4 py-3 space-y-2 ${duzen ? "border-emniyet-500/50 bg-emniyet-500/10" : "border-beton-800 bg-beton-900"}`} data-testid="duzen-seridi">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="text-sm text-beton-200">
+            {duzen === "taslak" ? (
+              <>Düzenlenen: <b>{acik?.name ?? "Yeni taslak (kaydedilmedi)"}</b><span className="text-beton-400"> · onaylı bütçe değişmez</span></>
+            ) : duzen === "revizyon" ? (
+              <>Düzenlenen: <b>Onaylı bütçenin yeni revizyonu</b></>
+            ) : revizyonVar ? (
+              <>Görüntülenen: <b>Onaylı bütçe</b><span className="text-beton-400"> · düzenlemeye kapalı</span></>
+            ) : (
+              <>Düzenlenen: <b>Başlangıç bütçesi</b><span className="text-beton-400"> · henüz onaylanmadı</span></>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {duzen !== "revizyon" && can("budget.edit") && (duzen === "taslak" || !revizyonVar) && (
+              <>
+                <input className={inputCls.replace("text-right", "text-left").replace("w-full", "w-56")} aria-label="Taslak adı"
+                  placeholder="Taslak adı (boşsa numaralanır)" value={taslakAdi} onChange={(e) => setTaslakAdi(e.target.value)} />
+                <button type="button" disabled={busy} onClick={() => taslakKaydet(!acik)}
+                  className="rounded-md border border-beton-700 px-3 py-1.5 text-sm text-beton-200 disabled:opacity-50">
+                  {acik ? "Taslağı güncelle" : "Taslak olarak kaydet"}
+                </button>
+                {acik && (
+                  <button type="button" disabled={busy} onClick={() => taslakKaydet(true)}
+                    className="rounded-md border border-beton-700 px-3 py-1.5 text-sm text-beton-200 disabled:opacity-50">
+                    Kopya olarak kaydet
+                  </button>
+                )}
+              </>
+            )}
+            {canEdit && yazilir && duzen !== "revizyon" && (
+              <button type="button" disabled={busy} onClick={kaydet}
+                className="rounded-md bg-emniyet-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">
+                {revizyonVar ? "Onaya al" : "Başlangıç bütçesini kaydet"}
+              </button>
+            )}
+            {!duzen && revizyonVar && canEdit && (
+              <button type="button" onClick={revizeEt} className="rounded-md border border-beton-700 px-3 py-1.5 text-sm text-beton-200">Revize et</button>
+            )}
+            {!duzen && can("budget.edit") && (
+              <button type="button" onClick={yeniTaslak} className="rounded-md border border-beton-700 px-3 py-1.5 text-sm text-beton-200">+ Yeni taslak</button>
+            )}
+            {duzen && (
+              <button type="button" onClick={() => kapat()} className="px-2 py-1.5 text-sm text-beton-400 hover:text-beton-100">Kapat</button>
+            )}
+          </div>
+        </div>
+        {duzen === "revizyon" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <input className={`${inputCls.replace("text-right", "text-left").replace("w-full", "flex-1")} min-w-64`} value={reason}
+              aria-label="Revizyon gerekçesi" onChange={(e) => setReason(e.target.value)} placeholder="Revizyon gerekçesi (zorunlu)" />
+            <button type="button" disabled={busy} onClick={kaydet}
+              className="rounded-md bg-emniyet-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">Revizyonu kaydet</button>
+          </div>
+        )}
+        {fiyatlar && duzen && revizyonVar && (
+          <p className="text-xs text-beton-300">
+            Direkt maliyet: bu bütçede {para(hesap.grup.A ?? 0)} TL, onaylıda {para(data.summary.direct)} TL.
+            Keşifte karşılığı olmayan elle girilmiş disiplin tutarları korunur.
+          </p>
+        )}
+        {eff.dusenAltKalem > 0 && duzen && (
+          <p className="text-xs text-beton-400">Kalemlerden hesaplanan disiplinlerin {eff.dusenAltKalem} alt kalemi bu bütçede yer almaz.</p>
+        )}
+        {bilgi && <p className="text-sm text-beton-300">{bilgi}</p>}
+        {err && <p className="text-sm text-red-400">{err}</p>}
+      </div>
+
+      {sekme === "karsilastirma" && taslaklar && (
         <ButceTaslaklari veri={taslaklar} onayli={revizyonVar ? data.summary : null} acikId={acik?.id ?? null}
           duzenler={can("budget.edit")} onAc={taslagiAc} onSil={taslakSil} onYeni={yeniTaslak} />
       )}
-      {bilgi && <p className="text-sm text-beton-300">{bilgi}</p>}
 
-      {GRUPLAR.map(([kod, baslik]) => {
-        const ustSatirlar = draft.filter((l) => l.group_code === kod && !l.parent_code);
+      {sekme === "direkt" && (kalemler.length === 0 ? (
+        <p className="text-sm text-beton-400">Projede keşif kalemi yok; disiplin tutarlarını aşağıda elle girin.</p>
+      ) : (
+        <>
+          {!fiyatlar && yazilir && (
+            <div className="flex flex-wrap items-center gap-3 text-sm text-beton-400">
+              <span>Bu bütçe disiplin toplamlarıyla girilmiş.</span>
+              <button type="button" onClick={() => setFiyatlar(fiyatlariDoldur(kalemler, data.item_prices))}
+                className="rounded-md border border-beton-700 px-3 py-1.5 text-beton-200">
+                Kalem bazında fiyatla (disiplin tutarları keşiften yeniden hesaplanır)
+              </button>
+            </div>
+          )}
+          {kalemler.some((k) => k.para_birimi !== "TRY") && (
+            <p className="text-sm text-amber-400">Keşifte TL dışında fiyatlı kalem var; tutarlar kura çevrilmeden toplanır.</p>
+          )}
+          <KalemTablosu kalemler={kalemler}
+            sutunlar={[
+              ...(revizyonVar ? [{ ad: "Onaylı", fiyatlar: data.item_prices }] : []),
+              ...(taslaklar?.drafts ?? []).filter((t) => t.id !== acik?.id)
+                .map((t) => ({ ad: t.name, fiyatlar: (t as { item_prices?: KayitliFiyatlar }).item_prices })),
+            ]}
+            duzenlenen={fiyatlar && (duzen || !revizyonVar) ? {
+              ad: duzen === "revizyon" ? "Yeni revizyon" : acik?.name ?? "Yeni taslak",
+              fiyatlar, oku: fiyatOku,
+              yaz: yazilir ? (id, v) => setFiyatlar((f) => ({ ...f, [id]: v })) : undefined,
+            } : null}
+          />
+        </>
+      ))}
+
+      {sekme !== "karsilastirma" && GRUPLAR.filter(([kod]) => (sekme === "direkt") === (kod === "A")).map(([kod, baslik]) => {
+        const ustSatirlar = eff.satirlar.filter((l) => l.group_code === kod && !l.parent_code);
         return (
           <section key={kod} className="rounded-lg border border-beton-800 bg-beton-900">
             <header className="flex items-center justify-between gap-4 px-4 py-2 border-b border-beton-800">
@@ -481,13 +646,13 @@ export default function ButcePage() {
               {ustSatirlar.map((l) => (
                 <Fragment key={l.line_code}>
                   {satirGoster(l, false)}
-                  {draft.filter((c) => c.parent_code === l.line_code).map((c) => (
+                  {eff.satirlar.filter((c) => c.parent_code === l.line_code).map((c) => (
                     <Fragment key={c.line_code}>{satirGoster(c, true)}</Fragment>
                   ))}
                   {ekleFormu(l.line_code, kod)}
                 </Fragment>
               ))}
-              {canEdit && !(ekle && ekle.grup === kod && ekle.ust === "") && (
+              {yazilir && !(ekle && ekle.grup === kod && ekle.ust === "") && (
                 <div className="px-4 py-2">
                   <button type="button" onClick={() => setEkle({ grup: kod, ust: "", ad: "", tur: "amount", oran: "" })}
                     className="text-xs text-emniyet-400 hover:underline">+ Kalem ekle</button>
@@ -499,43 +664,13 @@ export default function ButcePage() {
         );
       })}
 
-      {canEdit && (
-        <section className="rounded-lg border border-beton-800 bg-beton-900 p-4 space-y-3">
-          {revizyonVar && (
-            <div>
-              <label className="block text-xs text-beton-400 mb-1">Revizyon gerekçesi *</label>
-              <input className={inputCls.replace("text-right", "text-left")} value={reason}
-                onChange={(e) => setReason(e.target.value)} placeholder="Örn. Sözleşme zeyli ile iş kalemi eklendi" />
-            </div>
-          )}
-          {err && <p className="text-sm text-red-400">{err}</p>}
-          {can("budget.view") && (
-            <EndirekttenAl projectId={current.id} satirlar={draft}
-              onAl={(t) => setAmounts((a) => ({ ...a, ...Object.fromEntries(Object.entries(t).map(([k, v]) => [k, amountToInput(v)])) }))} />
-          )}
-          {can("budget.edit") && (
-            <div className="flex flex-wrap items-center gap-2">
-              <input className={inputCls.replace("text-right", "text-left").replace("w-full", "w-64")} aria-label="Taslak adı"
-                placeholder="Taslak adı (boşsa numaralanır)" value={taslakAdi} onChange={(e) => setTaslakAdi(e.target.value)} />
-              <button type="button" disabled={busy} onClick={() => taslakKaydet(!acik)}
-                className="rounded-md border border-beton-700 px-4 py-2 text-sm text-beton-200 disabled:opacity-50">
-                {acik ? "Taslağı güncelle" : "Taslak olarak kaydet"}
-              </button>
-              {acik && (
-                <button type="button" disabled={busy} onClick={() => taslakKaydet(true)}
-                  className="rounded-md border border-beton-700 px-4 py-2 text-sm text-beton-200 disabled:opacity-50">
-                  Yeni taslak olarak kaydet
-                </button>
-              )}
-            </div>
-          )}
-          <button type="button" disabled={busy} onClick={kaydet}
-            className="rounded-md bg-emniyet-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
-            {revizyonVar ? "Yeni revizyon kaydet" : "Başlangıç bütçesini kaydet"}
-          </button>
-        </section>
+      {sekme === "endirekt" && yazilir && can("budget.view") && (
+        <EndirekttenAl projectId={current.id} satirlar={draft}
+          onAl={(t) => setAmounts((a) => ({ ...a, ...Object.fromEntries(Object.entries(t).map(([k, v]) => [k, amountToInput(v)])) }))} />
       )}
 
+      {sekme === "karsilastirma" && (
+        <>
       <section className="rounded-lg border border-beton-800 bg-beton-900">
         <header className="px-4 py-2 border-b border-beton-800 text-sm font-semibold text-beton-200">Revizyon geçmişi</header>
         {gecmis.length === 0 ? (
@@ -589,6 +724,8 @@ export default function ButcePage() {
           </div>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 }

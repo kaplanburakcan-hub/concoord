@@ -68,13 +68,14 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var (
-		id        uuid.UUID
-		revNo     int
-		reason    string
-		createdAt time.Time
+		id         uuid.UUID
+		revNo      int
+		reason     string
+		createdAt  time.Time
+		itemPrices map[string]float64
 	)
-	err = h.pool.QueryRow(r.Context(), `SELECT id, revision_no, reason, created_at FROM project_budgets
-		WHERE project_id=$1 ORDER BY revision_no DESC LIMIT 1`, pid).Scan(&id, &revNo, &reason, &createdAt)
+	err = h.pool.QueryRow(r.Context(), `SELECT id, revision_no, reason, created_at, item_prices FROM project_budgets
+		WHERE project_id=$1 ORDER BY revision_no DESC LIMIT 1`, pid).Scan(&id, &revNo, &reason, &createdAt, &itemPrices)
 	if errors.Is(err, pgx.ErrNoRows) {
 		lines := TemplateLines()
 		httpx.JSON(w, http.StatusOK, map[string]interface{}{
@@ -105,7 +106,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.JSON(w, http.StatusOK, map[string]interface{}{
 		"revision_no": revNo, "reason": reason, "created_at": createdAt,
-		"lines": lines, "summary": Compute(lines), "is_template": false,
+		"lines": lines, "summary": Compute(lines), "is_template": false, "item_prices": itemPrices,
 	})
 }
 
@@ -165,6 +166,23 @@ func (h *Handler) Revisions(w http.ResponseWriter, r *http.Request) {
 type saveReq struct {
 	Reason string `json:"reason"`
 	Lines  []Line `json:"lines"`
+	// Keşif kalemi bazında birim fiyatlar; boşsa bütçe disiplin toplamlıdır.
+	ItemPrices map[string]float64 `json:"item_prices"`
+}
+
+const maxItemPrices = 5000
+
+func checkItemPrices(p map[string]float64, errs map[string]string) {
+	if len(p) > maxItemPrices {
+		errs["item_prices"] = "çok fazla kalem"
+		return
+	}
+	for id, v := range p {
+		if _, err := uuid.Parse(id); err != nil || v < 0 {
+			errs["item_prices"] = "geçersiz kalem fiyatı"
+			return
+		}
+	}
 }
 
 // Save — yeni revizyon (tam snapshot). İlk kayıt başlangıç bütçesi (0), sonrası
@@ -179,7 +197,9 @@ func (h *Handler) Save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Reason = strings.TrimSpace(req.Reason)
-	if errs := Validate(req.Lines); len(errs) > 0 {
+	errs := Validate(req.Lines)
+	checkItemPrices(req.ItemPrices, errs)
+	if len(errs) > 0 {
 		httpx.ValidationFailed(w, r, errs)
 		return
 	}
@@ -226,8 +246,8 @@ func (h *Handler) Save(w http.ResponseWriter, r *http.Request) {
 	}
 	uid, _ := auth.UserIDFrom(r.Context())
 	var budgetID uuid.UUID
-	if err := tx.QueryRow(r.Context(), `INSERT INTO project_budgets (project_id, revision_no, reason, created_by)
-		VALUES ($1,$2,$3,$4) RETURNING id`, pid, next, req.Reason, uid).Scan(&budgetID); err != nil {
+	if err := tx.QueryRow(r.Context(), `INSERT INTO project_budgets (project_id, revision_no, reason, created_by, item_prices)
+		VALUES ($1,$2,$3,$4,$5) RETURNING id`, pid, next, req.Reason, uid, req.ItemPrices).Scan(&budgetID); err != nil {
 		h.log.Error("bütçe revizyonu", "err", err)
 		httpx.Internal(w, r)
 		return

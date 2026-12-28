@@ -29,6 +29,8 @@ type draftDTO struct {
 	UpdatedAt time.Time `json:"updated_at"`
 	Lines     []Line    `json:"lines"`
 	Summary   Summary   `json:"summary"`
+
+	ItemPrices map[string]float64 `json:"item_prices"`
 }
 
 // Drafts — taslaklar ve karşılaştırma için sözleşme bedeli.
@@ -50,7 +52,7 @@ func (h *Handler) Drafts(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r)
 		return
 	}
-	rows, err := h.pool.Query(r.Context(), `SELECT id::text, draft_no, name, updated_at, lines
+	rows, err := h.pool.Query(r.Context(), `SELECT id::text, draft_no, name, updated_at, lines, item_prices
 		FROM project_budget_drafts WHERE project_id=$1 ORDER BY draft_no`, pid)
 	if err != nil {
 		httpx.Internal(w, r)
@@ -60,7 +62,7 @@ func (h *Handler) Drafts(w http.ResponseWriter, r *http.Request) {
 	list := []draftDTO{}
 	for rows.Next() {
 		var d draftDTO
-		if err := rows.Scan(&d.ID, &d.DraftNo, &d.Name, &d.UpdatedAt, &d.Lines); err != nil {
+		if err := rows.Scan(&d.ID, &d.DraftNo, &d.Name, &d.UpdatedAt, &d.Lines, &d.ItemPrices); err != nil {
 			httpx.Internal(w, r)
 			return
 		}
@@ -78,6 +80,8 @@ type draftReq struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Lines []Line `json:"lines"`
+
+	ItemPrices map[string]float64 `json:"item_prices"`
 }
 
 // SaveDraft — yeni taslak açar ya da var olanı (id) günceller.
@@ -92,6 +96,7 @@ func (h *Handler) SaveDraft(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Name = strings.TrimSpace(req.Name)
 	errs := Validate(req.Lines)
+	checkItemPrices(req.ItemPrices, errs)
 	if len([]rune(req.Name)) > 100 {
 		errs["name"] = "ad en fazla 100 karakter"
 	}
@@ -144,13 +149,13 @@ func (h *Handler) SaveDraft(w http.ResponseWriter, r *http.Request) {
 			req.Name = "Bütçe Taslağı " + strconv.Itoa(no)
 		}
 		uid, _ := auth.UserIDFrom(ctx)
-		err = tx.QueryRow(ctx, `INSERT INTO project_budget_drafts (project_id, draft_no, name, lines, created_by)
-			VALUES ($1,$2,$3,$4,$5) RETURNING id`, pid, no, req.Name, req.Lines, uid).Scan(&id)
+		err = tx.QueryRow(ctx, `INSERT INTO project_budget_drafts (project_id, draft_no, name, lines, created_by, item_prices)
+			VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, pid, no, req.Name, req.Lines, uid, req.ItemPrices).Scan(&id)
 	} else {
 		// Boş ad gönderilirse mevcut ad korunur.
 		err = tx.QueryRow(ctx, `UPDATE project_budget_drafts
-			SET name=COALESCE(NULLIF($3,''), name), lines=$4, updated_at=now()
-			WHERE id=$1 AND project_id=$2 RETURNING draft_no, name`, id, pid, req.Name, req.Lines).Scan(&no, &req.Name)
+			SET name=COALESCE(NULLIF($3,''), name), lines=$4, item_prices=$5, updated_at=now()
+			WHERE id=$1 AND project_id=$2 RETURNING draft_no, name`, id, pid, req.Name, req.Lines, req.ItemPrices).Scan(&no, &req.Name)
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		httpx.Error(w, r, http.StatusNotFound, httpx.CodeNotFound, "Taslak bulunamadı.", nil)

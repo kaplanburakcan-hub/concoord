@@ -48,6 +48,8 @@ type Item struct {
 	MalzemeBirimFiyat *float64     `json:"malzeme_birim_fiyat"`
 	IscilikBirimFiyat *float64     `json:"iscilik_birim_fiyat"`
 	Assignments       []Assignment `json:"assignments"`
+	// Anlaşılan birim fiyat: tek anlaşma ya da malzeme + işçilik ikisi de belliyse.
+	AgreedUnitPrice *float64 `json:"agreed_unit_price"`
 }
 
 // List — proje keşif kalemlerini kategori/sıra sırasıyla döner.
@@ -62,7 +64,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		SELECT psi.id, psi.project_id, psi.kategori, COALESCE(psi.poz_no,''), psi.tanim,
 		       psi.birim, psi.miktar, psi.birim_fiyat, COALESCE(psi.para_birimi,'TRY'),
 		       COALESCE(psi.aciklama,''), psi.sira, wi.id, s.company_name,
-		       psi.malzeme_birim_fiyat::float8, psi.iscilik_birim_fiyat::float8
+		       psi.malzeme_birim_fiyat::float8, psi.iscilik_birim_fiyat::float8, wi.unit_price::float8
 		FROM project_survey_items psi
 		LEFT JOIN work_items wi ON wi.id = psi.work_item_id AND wi.deleted_at IS NULL
 		LEFT JOIN subcontractors s ON s.id = wi.subcontractor_id
@@ -79,7 +81,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		var it Item
 		if err := rows.Scan(&it.ID, &it.ProjectID, &it.Kategori, &it.PozNo, &it.Tanim,
 			&it.Birim, &it.Miktar, &it.BirimFiyat, &it.ParaBirimi, &it.Aciklama, &it.Sira,
-			&it.WorkItemID, &it.SubcontractorAd, &it.MalzemeBirimFiyat, &it.IscilikBirimFiyat); err != nil {
+			&it.WorkItemID, &it.SubcontractorAd, &it.MalzemeBirimFiyat, &it.IscilikBirimFiyat, &it.AgreedUnitPrice); err != nil {
 			httpx.Internal(w, r)
 			return
 		}
@@ -104,6 +106,11 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range items {
 		items[i].Assignments = atamalar[items[i].ID]
+		if !prices {
+			items[i].AgreedUnitPrice = nil
+		} else if items[i].WorkItemID == nil {
+			items[i].AgreedUnitPrice = agreedFromParts(items[i].Assignments)
+		}
 	}
 
 	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})

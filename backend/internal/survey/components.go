@@ -61,6 +61,22 @@ type Assignment struct {
 	ContractNo *string  `json:"contract_no,omitempty"`
 }
 
+// agreedFromParts — malzeme ve işçilik fiyatı ikisi de belliyse toplamı.
+func agreedFromParts(list []Assignment) *float64 {
+	sum, n := 0.0, 0
+	for _, a := range list {
+		if a.UnitPrice != nil {
+			sum += *a.UnitPrice
+			n++
+		}
+	}
+	if n < 2 {
+		return nil
+	}
+	v := money.Round2(sum)
+	return &v
+}
+
 // Assignments — projedeki ayrı atamalar, keşif kalemine göre. Cetvelden
 // silinmiş poza bağlı taşeron ataması yok sayılır.
 func Assignments(ctx context.Context, q interface {
