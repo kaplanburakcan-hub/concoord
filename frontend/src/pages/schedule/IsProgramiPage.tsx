@@ -53,7 +53,11 @@ const SEKMELER = [
 
 export default function IsProgramiPage() {
   const { current } = useProjects();
-  const [sekme, setSekme] = useState<Program | "karsilastirma">("uygulama");
+  const { can } = useAuth();
+  // Uygulama programını göremeyen (müşteri) yalnız idari programı görür.
+  const uygulamaGorur = can("schedule.view_uygulama");
+  const [secilen, setSekme] = useState<Program | "karsilastirma">("uygulama");
+  const sekme = uygulamaGorur ? secilen : "idari";
 
   if (!current) return <div className="p-8 text-beton-400">Proje seçilmedi.</div>;
   if (sekme !== "karsilastirma") setProgram(sekme);
@@ -62,7 +66,7 @@ export default function IsProgramiPage() {
     <div>
       <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">İş Programı</h1>
       <div className="mt-3 inline-flex flex-wrap rounded-lg border border-beton-700 p-0.5">
-        {SEKMELER.map(([k, ad]) => (
+        {SEKMELER.filter(([k]) => uygulamaGorur || k === "idari").map(([k, ad]) => (
           <button key={k} onClick={() => setSekme(k)}
             className={`rounded-md px-4 py-1.5 text-sm font-semibold transition ${
               sekme === k ? "bg-emniyet-500 text-white-solid" : "text-beton-400 hover:text-beton-200"
@@ -241,7 +245,7 @@ function ProgramView({ program }: { program: Program }) {
           {program === "idari" ? "İdareye sunulan program." : "Sahada yürütülen program."}
         </p>
         <div className="ml-auto flex items-center gap-2 flex-wrap">
-          {canEdit && (
+          {canEdit && can("schedule.view_uygulama") && (
             <button onClick={kopyala} disabled={programBusy}
               className="rounded-md border border-beton-700 text-beton-200 hover:bg-beton-800 disabled:opacity-60 px-3 py-1.5 text-xs font-semibold transition">
               {program === "idari" ? "Uygulama programından kopyala" : "İdari programdan kopyala"}

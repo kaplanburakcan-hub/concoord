@@ -105,6 +105,7 @@ var AllPermissions = []PermissionDef{
 	{"schedule", "freeze_baseline", "İş programı revizyonunu (baseline) dondur"},
 
 	{"budget", "view_summary", "Proje Bütçesi sayfasını ve revizyonlarını gör"},
+	{"schedule", "view_uygulama", "Uygulama iş programını gör"},
 	{"ohs", "view", "İSG kayıtlarını görüntüle"},
 	{"ohs", "view_personnel", "Personelin İSG durumunu (eksik belge, muayene sonucu) gör"},
 	{"ohs", "perform_inspection", "İSG denetimi yap"},
@@ -158,7 +159,7 @@ var roleDefaults = map[string][]string{
 		"equipment.approve_transfer",
 		"attendance.view", "attendance.view_location", "attendance.record",
 		"attendance.adjust", "attendance.approve", "attendance.manage_geofences",
-		"schedule.view", "schedule.edit", "schedule.freeze_baseline",
+		"schedule.view", "schedule.view_uygulama", "schedule.edit", "schedule.freeze_baseline",
 		"ohs.view", "ohs.view_personnel", "ohs.issue_penalty", "ohs.manage_checklists",
 		"admin.view_audit_log",
 	},
@@ -177,7 +178,7 @@ var roleDefaults = map[string][]string{
 		"procurement.view", "procurement.create_pr", "procurement.approve_pr",
 		"attendance.view", "attendance.view_location", "attendance.record",
 		"attendance.adjust", "attendance.approve", "attendance.manage_geofences",
-		"schedule.view", "schedule.edit",
+		"schedule.view", "schedule.view_uygulama", "schedule.edit",
 		// Not: freeze_baseline VARSAYILAN DEĞİL — idareye verilen resmi program
 		// revizyonu, progress_payments.finalize ile aynı ilkeyle PM'e özel.
 		"ohs.view", "ohs.view_personnel", "ohs.perform_inspection", "ohs.issue_penalty",
@@ -195,7 +196,7 @@ var roleDefaults = map[string][]string{
 		"reports.view", "reports.create_daily",
 		"procurement.view", "procurement.create_pr",
 		"attendance.view",
-		"schedule.view",
+		"schedule.view", "schedule.view_uygulama",
 		"ohs.view", "ohs.view_personnel", "ohs.perform_inspection",
 		// Not: view_financials ve generate_weekly VARSAYILAN DEĞİL —
 		// saha mühendisi günlük rapor girer, haftalık raporu göremez/üretemez.
@@ -213,7 +214,7 @@ var roleDefaults = map[string][]string{
 		"reports.view",
 		"procurement.view",
 		"attendance.view",
-		"schedule.view",
+		"schedule.view", "schedule.view_uygulama",
 		"ohs.view",
 		// Satır seviyesi güvenlik: yalnızca kendi firmasının kayıtları (backend'de zorunlu).
 	},
@@ -245,7 +246,7 @@ var roleDefaults = map[string][]string{
 	},
 	// Müşavir: yalnız okuma. Yazma izinleri verilmez (E14, ilk adım).
 	"Consultant": {
-		"projects.view", "budget.view_summary", "schedule.view", "risks.view", "ncr.view", "decisions.view",
+		"projects.view", "budget.view_summary", "schedule.view", "schedule.view_uygulama", "risks.view", "ncr.view", "decisions.view",
 	},
 	"OHSExpert": {
 		"projects.view", "budget.view_summary",

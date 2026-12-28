@@ -110,14 +110,24 @@ func (h *Handler) ListBaselines(ctx context.Context, projectID uuid.UUID) ([]Bas
 
 func (h *Handler) GetBaseline(ctx context.Context, baselineID uuid.UUID) (*BaselineDetailDTO, error) {
 	var d BaselineDetailDTO
+	var program string
 	if err := h.pool.QueryRow(ctx, `
-		SELECT id, project_id, revision_no, to_char(frozen_at,'YYYY-MM-DD"T"HH24:MI:SSTZH:TZM'), frozen_by, note, snapshot
+		SELECT id, project_id, revision_no, to_char(frozen_at,'YYYY-MM-DD"T"HH24:MI:SSTZH:TZM'), frozen_by, note, snapshot, program_type
 		FROM schedule_baselines WHERE id=$1`, baselineID,
-	).Scan(&d.ID, &d.ProjectID, &d.RevisionNo, &d.FrozenAt, &d.FrozenBy, &d.Note, &d.Snapshot); err != nil {
+	).Scan(&d.ID, &d.ProjectID, &d.RevisionNo, &d.FrozenAt, &d.FrozenBy, &d.Note, &d.Snapshot, &program); err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, ErrNotFound
 		}
 		return nil, err
+	}
+	if program == ProgramUygulama {
+		ok, err := canSeeUygulama(ctx, d.ProjectID)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, ErrNotFound
+		}
 	}
 	return &d, nil
 }

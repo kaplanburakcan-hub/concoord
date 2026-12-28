@@ -70,6 +70,8 @@ var registry = []Step{
 	{Name: "0018_isg_personel_izin_sync", Run: stepFaz2PermSync},
 	// Proje Bütçesi müşteri rolüne kapatıldı: budget.view_summary.
 	{Name: "0019_butce_sayfasi_izin_sync", Run: stepFaz2PermSync},
+	// Uygulama iş programı müşteri rolüne kapalı: schedule.view_uygulama.
+	{Name: "0020_uygulama_programi_izin_sync", Run: stepFaz2PermSync},
 }
 
 // stepFaz2PermSync — izin sözlüğünü ve rol varsayılanlarını yeniden senkronlar.

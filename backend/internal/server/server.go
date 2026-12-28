@@ -871,7 +871,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 		// ---- Blok 2 Aşama 1: İş Programı (WBS + Gantt) ----
 		api.Group(func(pr chi.Router) {
 			pr.Use(mw.Authenticate)
-			pr.Use(scheduleH.ProgramMiddleware)
+			pr.Use(scheduleH.ProgramMiddleware(eval))
 
 			pr.With(mw.RequirePermission("schedule.view")).Get("/projects/{projectID}/schedule", scheduleH.ListSchedule)
 			pr.With(mw.RequirePermission("schedule.edit"), scheduleH.RequireUnlocked).Delete("/projects/{projectID}/schedule", scheduleH.DeleteScheduleHTTP)

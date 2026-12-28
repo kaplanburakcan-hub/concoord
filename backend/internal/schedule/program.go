@@ -15,7 +15,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ipks/ipks/backend/internal/audit"
+	"github.com/ipks/ipks/backend/internal/auth"
 	"github.com/ipks/ipks/backend/internal/httpx"
+	"github.com/ipks/ipks/backend/internal/rbac"
 )
 
 const (
@@ -44,20 +46,54 @@ func programOf(ctx context.Context) string {
 	return ProgramUygulama
 }
 
-// ProgramMiddleware — ?program=idari|uygulama (boşsa uygulama).
-func (h *Handler) ProgramMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := r.URL.Query().Get("program")
-		switch p {
-		case "":
-			p = ProgramUygulama
-		case ProgramIdari, ProgramUygulama:
-		default:
-			httpx.ValidationFailed(w, r, map[string]string{"program": "idari veya uygulama olmalı"})
-			return
-		}
-		next.ServeHTTP(w, r.WithContext(WithProgram(r.Context(), p)))
-	})
+// uygulamaPerm — uygulama programını görme izni (müşteri rolünde yoktur).
+const uygulamaPerm = "schedule.view_uygulama"
+
+// ProgramMiddleware — ?program=idari|uygulama. Boşsa uygulama; uygulama
+// programını göremeyen kullanıcıya idari.
+func (h *Handler) ProgramMiddleware(eval *rbac.Evaluator) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			p := r.URL.Query().Get("program")
+			switch p {
+			case "", ProgramIdari, ProgramUygulama:
+			default:
+				httpx.ValidationFailed(w, r, map[string]string{"program": "idari veya uygulama olmalı"})
+				return
+			}
+			ctx := context.WithValue(r.Context(), evaluatorKey{}, eval)
+			// Kalem bazlı uçlarda proje kimliği yoktur; onlar yazma uçlarıdır.
+			if pid, err := uuid.Parse(chi.URLParam(r, "projectID")); err == nil && p != ProgramIdari {
+				ok, err := canSeeUygulama(ctx, pid)
+				if err != nil {
+					httpx.Internal(w, r)
+					return
+				}
+				if !ok {
+					if p == ProgramUygulama {
+						httpx.Error(w, r, http.StatusForbidden, httpx.CodeForbidden, "Uygulama programını görme yetkiniz yok.", nil)
+						return
+					}
+					p = ProgramIdari
+				}
+			}
+			if p == "" {
+				p = ProgramUygulama
+			}
+			next.ServeHTTP(w, r.WithContext(WithProgram(ctx, p)))
+		})
+	}
+}
+
+type evaluatorKey struct{}
+
+func canSeeUygulama(ctx context.Context, projectID uuid.UUID) (bool, error) {
+	eval, ok := ctx.Value(evaluatorKey{}).(*rbac.Evaluator)
+	uid, hasUser := auth.UserIDFrom(ctx)
+	if !ok || !hasUser {
+		return false, nil
+	}
+	return eval.Can(ctx, uid, &projectID, uygulamaPerm)
 }
 
 // RequireUnlocked — proje bazlı yazma uçlarında kilitli idari programı
@@ -294,6 +330,14 @@ func (h *Handler) CopyHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	uid, ok := requireUser(w, r)
 	if !ok {
+		return
+	}
+	// İdariye kopyalama uygulama programını okur.
+	if ok, err := canSeeUygulama(r.Context(), pid); err != nil {
+		httpx.Internal(w, r)
+		return
+	} else if !ok {
+		httpx.Error(w, r, http.StatusForbidden, httpx.CodeForbidden, "Uygulama programını görme yetkiniz yok.", nil)
 		return
 	}
 	n, err := h.CopyFromOther(r.Context(), pid, uid, r.URL.Query().Get("replace") == "true")
