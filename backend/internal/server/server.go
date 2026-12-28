@@ -155,7 +155,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 	insuranceH := insurance.NewHandler(pool)
 
 	// --- Faz 19: Proje Keşfi ---
-	surveyH := survey.NewHandler(pool, recorder)
+	surveyH := survey.NewHandler(pool, recorder, eval)
 
 	// --- Faz 20: Tasarım ve Projeler ---
 	designH := design.NewHandler(pool)
@@ -695,6 +695,9 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			pr.With(mw.RequirePermission("contracts.upload")).Post("/projects/{projectID}/survey-items/{id}/assign-subcontractor", surveyH.AssignSubcontractor)
 			pr.With(mw.RequirePermission("contracts.upload")).Post("/projects/{projectID}/survey-items/{id}/unassign", surveyH.Unassign)
 			pr.With(mw.RequirePermission("contracts.upload")).Post("/projects/{projectID}/survey-items/assign-bulk", surveyH.AssignBulk)
+			pr.With(mw.RequirePermission("contracts.upload")).Post("/projects/{projectID}/survey-items/{id}/assignments", surveyH.AssignComponent)
+			pr.With(mw.RequirePermission("contracts.upload")).Delete("/projects/{projectID}/survey-items/{id}/assignments/{component}", surveyH.UnassignComponent)
+			pr.With(mw.RequirePermission("contracts.view")).Get("/projects/{projectID}/crews", surveyH.Crews)
 		})
 
 		// ---- Faz 20: Tasarım ve Projeler ----

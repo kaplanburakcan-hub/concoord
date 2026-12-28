@@ -3,6 +3,7 @@ import { api, apiDownload, apiUpload, RequestError } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
 import { useProjects } from "../ProjectContext";
 import { lineTotal, sumMoney } from "../../lib/money";
+import KesifAtaModal, { type Atama } from "../../components/KesifAtaModal";
 
 const KATEGORILER = [
   "Mimari",
@@ -53,13 +54,13 @@ type Item = {
   sira: number;
   work_item_id?: string | null;
   subcontractor_adi?: string | null;
+  malzeme_birim_fiyat?: number | null;
+  iscilik_birim_fiyat?: number | null;
+  assignments?: Atama[] | null;
   // editing state
   _dirty?: boolean;
   _new?: boolean;
 };
-
-type Sub = { id: string; company_name: string };
-type Contract = { id: string; contract_no: string; subcontractor_id?: string };
 
 function fmt(n: number): string {
   if (!n) return "—";
@@ -162,9 +163,16 @@ export default function ProjeKesfiPage() {
     if (!openKats.has(kat)) setOpenKats(prev => new Set([...prev, kat]));
   }
 
-  function updateLocal(id: string, field: string, value: string | number) {
+  function updateLocal(id: string, field: string, value: string | number | null) {
     setItems(prev =>
-      prev.map(it => it.id === id ? { ...it, [field]: value, _dirty: true } : it)
+      prev.map(it => {
+        if (it.id !== id) return it;
+        const next = { ...it, [field]: value, _dirty: true };
+        // Malzeme/işçilik girildiyse birim fiyat ikisinin toplamıdır.
+        const m = next.malzeme_birim_fiyat, i = next.iscilik_birim_fiyat;
+        if (m != null || i != null) next.birim_fiyat = sumMoney([m ?? 0, i ?? 0]);
+        return next;
+      })
     );
   }
 
@@ -183,6 +191,8 @@ export default function ProjeKesfiPage() {
             birim: it.birim,
             miktar: it.miktar,
             birim_fiyat: it.birim_fiyat,
+            malzeme_birim_fiyat: it.malzeme_birim_fiyat ?? null,
+            iscilik_birim_fiyat: it.iscilik_birim_fiyat ?? null,
             para_birimi: it.para_birimi,
             aciklama: it.aciklama,
             sira: it.sira,
@@ -202,6 +212,8 @@ export default function ProjeKesfiPage() {
             birim: it.birim,
             miktar: it.miktar,
             birim_fiyat: it.birim_fiyat,
+            malzeme_birim_fiyat: it.malzeme_birim_fiyat ?? null,
+            iscilik_birim_fiyat: it.iscilik_birim_fiyat ?? null,
             para_birimi: it.para_birimi,
             aciklama: it.aciklama,
             sira: it.sira,
@@ -225,6 +237,18 @@ export default function ProjeKesfiPage() {
     if (!confirm(`"${it.tanim}" kaleminin taşeron ataması kaldırılsın mı? (Oluşturulan hakediş poz kaydı silinmez.)`)) return;
     try {
       await api(`/projects/${pid}/survey-items/${it.id}/unassign`, { method: "POST", projectId: pid });
+      await load();
+    } catch {
+      setErr("Atama kaldırılamadı.");
+    }
+  }
+
+  async function unassignComponent(it: Item, a: Atama) {
+    if (!pid || !it.id) return;
+    const ad = a.component === "malzeme" ? "malzeme" : "işçilik";
+    if (!confirm(`"${it.tanim}" kaleminin ${ad} ataması (${a.name || "stok"}) kaldırılsın mı?`)) return;
+    try {
+      await api(`/projects/${pid}/survey-items/${it.id}/assignments/${a.component}`, { method: "DELETE", projectId: pid });
       await load();
     } catch {
       setErr("Atama kaldırılamadı.");
@@ -317,7 +341,7 @@ export default function ProjeKesfiPage() {
   );
 
   return (
-    <div className="max-w-6xl mx-auto p-6 space-y-6">
+    <div className="max-w-7xl mx-auto p-6 space-y-6">
       {/* Başlık + genel toplam */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
@@ -407,9 +431,11 @@ export default function ProjeKesfiPage() {
                           <th className="py-2 px-3 text-left font-medium">Tanım</th>
                           <th className="py-2 px-3 text-left font-medium w-16">Birim</th>
                           <th className="py-2 px-3 text-right font-medium w-24">Miktar</th>
-                          <th className="py-2 px-3 text-right font-medium w-32">Birim Fiyat</th>
+                          <th className="py-2 px-3 text-right font-medium w-28">Malzeme</th>
+                          <th className="py-2 px-3 text-right font-medium w-28">İşçilik</th>
+                          <th className="py-2 px-3 text-right font-medium w-28">Birim Fiyat</th>
                           <th className="py-2 px-3 text-right font-medium w-36">Tutar</th>
-                          <th className="py-2 px-3 text-left font-medium w-32">Taşeron</th>
+                          <th className="py-2 px-3 text-left font-medium w-32">Atama</th>
                           {canEdit && <th className="py-2 px-3 w-16" />}
                         </tr>
                       </thead>
@@ -439,6 +465,7 @@ export default function ProjeKesfiPage() {
                                 onDelete={() => deleteItem(it)}
                                 onAssign={() => setAssignItem(it)}
                                 onUnassign={() => unassignSubcontractor(it)}
+                                onUnassignComponent={(a) => unassignComponent(it, a)}
                               />
                             )}
                           </tr>
@@ -539,7 +566,7 @@ export default function ProjeKesfiPage() {
       )}
 
       {assignItem && (
-        <AssignModal
+        <KesifAtaModal
           item={assignItem}
           projectId={pid!}
           onClose={() => setAssignItem(null)}
@@ -550,100 +577,14 @@ export default function ProjeKesfiPage() {
   );
 }
 
-// ── Taşeron atama modalı ─────────────────────────────────────────────────────
-
-function AssignModal({ item, projectId, onClose, onAssigned }: {
-  item: Item; projectId: string; onClose: () => void; onAssigned: () => void;
-}) {
-  const [subs, setSubs] = useState<Sub[]>([]);
-  const [contracts, setContracts] = useState<Contract[]>([]);
-  const [subId, setSubId] = useState("");
-  const [contractId, setContractId] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  useEffect(() => {
-    api<{ subcontractors: Sub[] }>(`/projects/${projectId}/subcontractors`, { projectId })
-      .then((r) => setSubs(r.subcontractors ?? []));
-  }, [projectId]);
-
-  useEffect(() => {
-    if (!subId) { setContracts([]); setContractId(""); return; }
-    api<{ contracts: Contract[] }>(`/projects/${projectId}/contracts?subcontractor_id=${subId}`, { projectId })
-      .then((r) => setContracts(r.contracts ?? []))
-      .catch(() => setContracts([]));
-  }, [projectId, subId]);
-
-  async function assign() {
-    setErr(null);
-    if (!item.poz_no.trim()) {
-      setErr("Atama yapabilmek için önce bu kalemde poz numarası girilmeli.");
-      return;
-    }
-    setBusy(true);
-    try {
-      await api(`/projects/${projectId}/survey-items/${item.id}/assign-subcontractor`, {
-        method: "POST", projectId,
-        body: { subcontractor_id: subId, contract_id: contractId || null },
-      });
-      onAssigned();
-    } catch (e: any) {
-      setErr(e?.api?.message || "Atanamadı.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="w-full max-w-sm rounded-xl border border-beton-700 bg-beton-900 p-5" onClick={(e) => e.stopPropagation()}>
-        <h2 className="font-display text-lg font-bold text-beton-100">Taşeron Ata</h2>
-        <p className="text-xs text-beton-400 mt-1">{item.poz_no} — {item.tanim}</p>
-        <p className="mt-2 text-xs text-beton-500">
-          Atama, bu kalemi seçilen taşeron altında gerçek bir hakediş poz kaydına dönüştürür — sonrasında
-          hakediş akışından bağımsız olarak revize edilebilir.
-        </p>
-
-        <label className="block mt-4 text-xs text-beton-400 mb-1">Taşeron *</label>
-        <select value={subId} onChange={(e) => setSubId(e.target.value)}
-          className="w-full rounded-md bg-beton-950 border border-beton-800 px-3 py-1.5 text-sm text-beton-100">
-          <option value="">Seçin</option>
-          {subs.map((s) => <option key={s.id} value={s.id}>{s.company_name}</option>)}
-        </select>
-
-        {subId && (
-          <>
-            <label className="block mt-3 text-xs text-beton-400 mb-1">Sözleşme (opsiyonel)</label>
-            <select value={contractId} onChange={(e) => setContractId(e.target.value)}
-              className="w-full rounded-md bg-beton-950 border border-beton-800 px-3 py-1.5 text-sm text-beton-100">
-              <option value="">Seçin (opsiyonel)</option>
-              {contracts.map((c) => <option key={c.id} value={c.id}>{c.contract_no}</option>)}
-            </select>
-          </>
-        )}
-
-        {err && <p className="mt-2 text-sm text-red-400">{err}</p>}
-
-        <div className="mt-5 flex justify-end gap-2">
-          <button onClick={onClose} className="rounded-md border border-beton-700 text-beton-300 hover:bg-beton-800 px-3 py-1.5 text-sm transition">
-            İptal
-          </button>
-          <button onClick={assign} disabled={busy || !subId}
-            className="rounded-md bg-emniyet-500 hover:bg-emniyet-600 disabled:opacity-60 text-white-solid font-semibold px-3 py-1.5 text-sm transition">
-            {busy ? "Atanıyor…" : "Ata"}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ── Görüntüleme satırı ────────────────────────────────────────────────────────
 
-function ViewRow({ it, canEdit, canAssign, onEdit, onDelete, onAssign, onUnassign }: {
+function ViewRow({ it, canEdit, canAssign, onEdit, onDelete, onAssign, onUnassign, onUnassignComponent }: {
   it: Item; canEdit: boolean; canAssign: boolean;
   onEdit: () => void; onDelete: () => void; onAssign: () => void; onUnassign: () => void;
+  onUnassignComponent: (a: Atama) => void;
 }) {
+  const ayri = it.assignments ?? [];
   return (
     <>
       <td className="py-2 px-3 text-beton-500 text-xs">{it.poz_no || "—"}</td>
@@ -656,6 +597,12 @@ function ViewRow({ it, canEdit, canAssign, onEdit, onDelete, onAssign, onUnassig
       <td className="py-2 px-3 text-beton-400">{it.birim}</td>
       <td className="py-2 px-3 text-right tabular-nums text-beton-400">
         {it.miktar.toLocaleString("tr-TR", { maximumFractionDigits: 2 })}
+      </td>
+      <td className="py-2 px-3 text-right tabular-nums font-mono text-beton-400">
+        {fmt(it.malzeme_birim_fiyat ?? 0)}
+      </td>
+      <td className="py-2 px-3 text-right tabular-nums font-mono text-beton-400">
+        {fmt(it.iscilik_birim_fiyat ?? 0)}
       </td>
       <td className="py-2 px-3 text-right tabular-nums font-mono text-beton-400">
         {fmt(it.birim_fiyat)}
@@ -674,13 +621,26 @@ function ViewRow({ it, canEdit, canAssign, onEdit, onDelete, onAssign, onUnassig
                       className="text-beton-500 hover:text-red-400 transition-colors text-xs">✕</button>
             )}
           </div>
-        ) : canAssign ? (
-          <button onClick={onAssign}
-                  className="text-xs text-beton-500 hover:text-emniyet-500 transition-colors underline decoration-dotted">
-            Ata
-          </button>
         ) : (
-          <span className="text-beton-600 text-xs">—</span>
+          <div className="flex flex-col items-start gap-1">
+            {ayri.map((a) => (
+              <div key={a.component} className="flex items-center gap-1.5">
+                <span className="rounded bg-emniyet-500/15 text-emniyet-400 text-xs px-1.5 py-0.5 whitespace-nowrap">
+                  {a.component === "malzeme" ? "M" : "İ"}: {a.name || "Stoktan"}
+                </span>
+                {canAssign && (
+                  <button onClick={() => onUnassignComponent(a)} title="Atamayı kaldır"
+                          className="text-beton-500 hover:text-red-400 transition-colors text-xs">✕</button>
+                )}
+              </div>
+            ))}
+            {canAssign && ayri.length < 2 ? (
+              <button onClick={onAssign}
+                      className="text-xs text-beton-500 hover:text-emniyet-500 transition-colors underline decoration-dotted">
+                Ata
+              </button>
+            ) : ayri.length === 0 && <span className="text-beton-600 text-xs">—</span>}
+          </div>
         )}
       </td>
       {canEdit && (
@@ -705,7 +665,7 @@ function ViewRow({ it, canEdit, canAssign, onEdit, onDelete, onAssign, onUnassig
 
 function EditRow({ it, onUpdate, onSave, onCancel, saving, canEdit }: {
   it: Item;
-  onUpdate: (field: string, value: string | number) => void;
+  onUpdate: (field: string, value: string | number | null) => void;
   onSave: () => void;
   onCancel: () => void;
   saving: boolean;
@@ -734,12 +694,25 @@ function EditRow({ it, onUpdate, onSave, onCancel, saving, canEdit }: {
                className={`${inpBase} w-24 text-right tabular-nums`}
                placeholder="0" min={0} step="any" />
       </td>
-      <td className="py-1 px-2">
-        <input type="text" inputMode="numeric"
-               defaultValue={it.birim_fiyat ? fmt(it.birim_fiyat) : ""}
-               onBlur={e => onUpdate("birim_fiyat", parseFmt(e.target.value))}
-               className={`${inpBase} w-32 text-right font-mono tabular-nums`}
-               placeholder="0,00" />
+      {(["malzeme_birim_fiyat", "iscilik_birim_fiyat"] as const).map((alanAdi) => (
+        <td key={alanAdi} className="py-1 px-2">
+          <input type="text" inputMode="numeric"
+                 defaultValue={it[alanAdi] ? fmt(it[alanAdi]!) : ""}
+                 onBlur={e => onUpdate(alanAdi, e.target.value.trim() === "" ? null : parseFmt(e.target.value))}
+                 className={`${inpBase} w-28 text-right font-mono tabular-nums`}
+                 placeholder="0,00" />
+        </td>
+      ))}
+      <td className="py-1 px-2 text-right">
+        {it.malzeme_birim_fiyat != null || it.iscilik_birim_fiyat != null ? (
+          <span className="font-mono tabular-nums text-beton-200" title="Malzeme + İşçilik">{fmt(it.birim_fiyat)}</span>
+        ) : (
+          <input type="text" inputMode="numeric"
+                 defaultValue={it.birim_fiyat ? fmt(it.birim_fiyat) : ""}
+                 onBlur={e => onUpdate("birim_fiyat", parseFmt(e.target.value))}
+                 className={`${inpBase} w-28 text-right font-mono tabular-nums`}
+                 placeholder="0,00" />
+        )}
       </td>
       <td className="py-1 px-2 text-right font-mono tabular-nums text-beton-400 text-xs">
         {fmt(lineTotal(it.miktar, it.birim_fiyat))}

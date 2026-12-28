@@ -4,7 +4,9 @@
 // Sütun düzeni (başlık satırı atlanır):
 //
 //	A=kategori, B=poz_no, C=tanım, D=birim, E=miktar, F=birim_fiyat,
-//	G=para_birimi, H=açıklama
+//	G=para_birimi, H=açıklama, I=malzeme birim fiyat, J=işçilik birim fiyat
+//
+// I ya da J doluysa birim fiyat ikisinin toplamıdır.
 package survey
 
 import (
@@ -18,7 +20,7 @@ import (
 	"strings"
 )
 
-const importCols = 8
+const importCols = 10
 
 // importedRow — içe aktarılan tek ham satır; handler doğrular ve yazar.
 type importedRow struct {
@@ -30,6 +32,8 @@ type importedRow struct {
 	BirimFiyat float64
 	ParaBirimi string
 	Aciklama   string
+	Malzeme    *float64
+	Iscilik    *float64
 }
 
 // parseImport — dosya adına/içeriğine göre .xlsx/.csv ayrımı yapar.
@@ -216,6 +220,13 @@ func importRowFromCells(cells []string) importedRow {
 		}
 		return ""
 	}
+	optional := func(i int) *float64 {
+		if get(i) == "" {
+			return nil
+		}
+		v := parseImportNum(get(i))
+		return &v
+	}
 	return importedRow{
 		Kategori:   get(0),
 		PozNo:      get(1),
@@ -225,6 +236,8 @@ func importRowFromCells(cells []string) importedRow {
 		BirimFiyat: parseImportNum(get(5)),
 		ParaBirimi: get(6),
 		Aciklama:   get(7),
+		Malzeme:    optional(8),
+		Iscilik:    optional(9),
 	}
 }
 

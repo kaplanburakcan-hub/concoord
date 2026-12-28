@@ -182,6 +182,7 @@ func (h *Handler) AssignBulk(w http.ResponseWriter, r *http.Request) {
 		SELECT psi.id, COALESCE(psi.poz_no,''), psi.tanim, psi.birim, COALESCE(psi.aciklama,''),
 		       psi.miktar::float8, psi.birim_fiyat::float8,
 		       EXISTS(SELECT 1 FROM work_items wi WHERE wi.id = psi.work_item_id AND wi.deleted_at IS NULL)
+		         OR EXISTS(SELECT 1 FROM survey_assignments a WHERE a.survey_item_id = psi.id)
 		FROM project_survey_items psi
 		WHERE psi.project_id=$1 AND psi.id = ANY($2)
 		ORDER BY psi.kategori, psi.sira, psi.tanim

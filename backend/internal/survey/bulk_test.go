@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ipks/ipks/backend/internal/audit"
+	"github.com/ipks/ipks/backend/internal/rbac"
 )
 
 func TestBulkDeleteAndReplaceImport(t *testing.T) {
@@ -56,7 +57,7 @@ func TestBulkDeleteAndReplaceImport(t *testing.T) {
 		return n
 	}
 
-	h := NewHandler(pool, audit.NewRecorder(pool, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	h := NewHandler(pool, audit.NewRecorder(pool, slog.New(slog.NewTextHandler(io.Discard, nil))), rbac.NewEvaluator(pool))
 	router := chi.NewRouter()
 	router.Delete("/{projectID}", h.DeleteAll)
 	router.Post("/{projectID}", h.ImportItems)

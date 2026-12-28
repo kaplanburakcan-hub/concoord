@@ -24,6 +24,7 @@ func (h *Handler) deleteUnassigned(ctx context.Context, tx pgx.Tx, r *http.Reque
 	rows, err := tx.Query(ctx, `
 		DELETE FROM project_survey_items psi
 		WHERE psi.project_id=$1 AND psi.work_item_id IS NULL
+		  AND NOT EXISTS (SELECT 1 FROM survey_assignments a WHERE a.survey_item_id=psi.id)
 		RETURNING to_jsonb(psi)`, pid)
 	if err != nil {
 		return 0, 0, err

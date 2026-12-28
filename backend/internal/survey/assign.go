@@ -97,6 +97,17 @@ func (h *Handler) AssignSubcontractor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var separate bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM survey_assignments WHERE survey_item_id=$1)`, itemID).Scan(&separate); err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	if separate {
+		httpx.Error(w, r, http.StatusConflict, httpx.CodeConflict,
+			"Bu kalemde malzeme ya da işçilik ayrı atanmış. Önce o atamaları kaldırın.", nil)
+		return
+	}
+
 	var subExists bool
 	if err := tx.QueryRow(ctx,
 		`SELECT EXISTS(SELECT 1 FROM subcontractors WHERE id=$1 AND project_id=$2)`, subID, pid,

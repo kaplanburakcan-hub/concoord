@@ -5,7 +5,9 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ipks/ipks/backend/internal/auth"
 	"github.com/ipks/ipks/backend/internal/httpx"
+	"github.com/ipks/ipks/backend/internal/survey"
 )
 
 // Sözleşme Takip — Proje Keşfi (project_survey_items) kalemlerini
@@ -25,6 +27,8 @@ type sozlesmeTakipEslesme struct {
 	SozlesmeTuru   *string `json:"sozlesme_turu,omitempty"`
 	SozlesmeTarihi *string `json:"sozlesme_tarihi,omitempty"`
 	Kesin          bool    `json:"kesin"`
+	// Anlaşılan birim fiyat; yalnız bütçe yetkisi olana döner.
+	BirimFiyat *float64 `json:"birim_fiyat,omitempty"`
 }
 
 type sozlesmeTakipItem struct {
@@ -35,6 +39,12 @@ type sozlesmeTakipItem struct {
 	Birim      string                 `json:"birim"`
 	Miktar     float64                `json:"miktar"`
 	Eslesmeler []sozlesmeTakipEslesme `json:"eslesmeler"`
+	// Ayrı atamalar (malzeme / işçilik). Eslesmeler ise ikisini birlikte kapsar.
+	Atamalar []survey.Assignment `json:"atamalar"`
+	// Keşif (bütçe) birim fiyatları; yalnız bütçe yetkisi olana döner.
+	BirimFiyat        *float64 `json:"birim_fiyat,omitempty"`
+	MalzemeBirimFiyat *float64 `json:"malzeme_birim_fiyat,omitempty"`
+	IscilikBirimFiyat *float64 `json:"iscilik_birim_fiyat,omitempty"`
 }
 
 func (h *Handler) SozlesmeTakip(w http.ResponseWriter, r *http.Request) {
@@ -43,15 +53,32 @@ func (h *Handler) SozlesmeTakip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	prices := false
+	if uid, ok := auth.UserIDFrom(r.Context()); ok {
+		var err error
+		if prices, err = h.eval.Can(r.Context(), uid, &pid, "budget.view_summary"); err != nil {
+			httpx.Internal(w, r)
+			return
+		}
+	}
+	atamalar, err := survey.Assignments(r.Context(), h.pool, pid, prices)
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+
 	rows, err := h.pool.Query(r.Context(), `
 		SELECT psi.id, psi.kategori, COALESCE(psi.poz_no,''), psi.tanim, psi.birim, psi.miktar,
 		       s.company_name, c.contract_no, c.type, to_char(c.sign_date,'YYYY-MM-DD'),
-		       (psi.work_item_id IS NOT NULL) AS kesin
+		       (psi.work_item_id IS NOT NULL) AS kesin,
+		       psi.birim_fiyat::float8, psi.malzeme_birim_fiyat::float8, psi.iscilik_birim_fiyat::float8,
+		       wi.unit_price::float8
 		FROM project_survey_items psi
 		LEFT JOIN work_items wi ON wi.deleted_at IS NULL AND (
 		    wi.id = psi.work_item_id
 		    OR (
 		        psi.work_item_id IS NULL AND wi.project_id = psi.project_id
+		        AND NOT EXISTS (SELECT 1 FROM survey_assignments a WHERE a.survey_item_id = psi.id)
 		        AND wi.poz_no = psi.poz_no AND psi.poz_no IS NOT NULL AND psi.poz_no <> ''
 		    )
 		)
@@ -79,9 +106,11 @@ func (h *Handler) SozlesmeTakip(w http.ResponseWriter, r *http.Request) {
 			miktar                                               float64
 			taseronAdi, sozlesmeNo, sozlesmeTuru, sozlesmeTarihi *string
 			kesin                                                bool
+			birimFiyat, malzemeFiyat, iscilikFiyat, anlasilan   *float64
 		)
 		if err := rows.Scan(&id, &kategori, &pozNo, &tanim, &birim, &miktar,
-			&taseronAdi, &sozlesmeNo, &sozlesmeTuru, &sozlesmeTarihi, &kesin); err != nil {
+			&taseronAdi, &sozlesmeNo, &sozlesmeTuru, &sozlesmeTarihi, &kesin,
+			&birimFiyat, &malzemeFiyat, &iscilikFiyat, &anlasilan); err != nil {
 			httpx.Internal(w, r)
 			return
 		}
@@ -93,6 +122,12 @@ func (h *Handler) SozlesmeTakip(w http.ResponseWriter, r *http.Request) {
 			items[id] = sozlesmeTakipItem{
 				ID: id, Kategori: kategori, PozNo: pozNo, Tanim: tanim, Birim: birim, Miktar: miktar,
 				Eslesmeler: []sozlesmeTakipEslesme{},
+				Atamalar:   atamalar[id.String()],
+			}
+			if prices {
+				it := items[id]
+				it.BirimFiyat, it.MalzemeBirimFiyat, it.IscilikBirimFiyat = birimFiyat, malzemeFiyat, iscilikFiyat
+				items[id] = it
 			}
 		}
 		if taseronAdi != nil {
@@ -101,6 +136,9 @@ func (h *Handler) SozlesmeTakip(w http.ResponseWriter, r *http.Request) {
 				TaseronAdi: *taseronAdi, SozlesmeNo: sozlesmeNo, SozlesmeTuru: sozlesmeTuru, SozlesmeTarihi: sozlesmeTarihi,
 				Kesin: kesin,
 			})
+			if prices {
+				it.Eslesmeler[len(it.Eslesmeler)-1].BirimFiyat = anlasilan
+			}
 			items[id] = it
 		}
 	}

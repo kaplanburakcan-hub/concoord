@@ -20,15 +20,16 @@ import (
 
 var templateHeaders = []string{
 	"Kategori", "Poz No", "Tanım", "Birim", "Miktar", "Birim Fiyat", "Para Birimi", "Açıklama",
+	"Malzeme Birim Fiyat", "İşçilik Birim Fiyat",
 }
 
 var templateExampleRow = []string{
-	"Betonarme", "Y.16.001", "Temel ve bodrum betonarme (C35/45)", "m3", "1200", "4500", "TRY", "Örnek satır — silip kendi verinizi girin",
+	"Betonarme", "Y.16.001", "Temel ve bodrum betonarme (C35/45)", "m3", "1200", "4500", "TRY", "Örnek satır — silip kendi verinizi girin", "3200", "1300",
 }
 
 // templateColWidths — sütun genişlikleri (Excel karakter birimiyle), başlık
 // ve içerik uzunluğuna göre okunabilir olacak şekilde seçildi.
-var templateColWidths = []float64{16, 14, 45, 10, 12, 14, 13, 45}
+var templateColWidths = []float64{16, 14, 45, 10, 12, 14, 13, 45, 20, 20}
 
 const templateBlankRows = 26 // örnek satırın altında doldurulmaya hazır boş satır sayısı
 

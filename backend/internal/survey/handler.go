@@ -12,19 +12,22 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ipks/ipks/backend/internal/audit"
+	"github.com/ipks/ipks/backend/internal/auth"
 	"github.com/ipks/ipks/backend/internal/httpx"
 	"github.com/ipks/ipks/backend/internal/money"
+	"github.com/ipks/ipks/backend/internal/rbac"
 )
 
 const maxImportBytes = 10 << 20 // 10 MB — yalnızca metin/sayı hücreleri içerir, fazlasıyla yeterli
 
 type Handler struct {
-	db  *pgxpool.Pool
-	rec *audit.Recorder
+	db   *pgxpool.Pool
+	rec  *audit.Recorder
+	eval *rbac.Evaluator
 }
 
-func NewHandler(pool *pgxpool.Pool, rec *audit.Recorder) *Handler {
-	return &Handler{db: pool, rec: rec}
+func NewHandler(pool *pgxpool.Pool, rec *audit.Recorder, eval *rbac.Evaluator) *Handler {
+	return &Handler{db: pool, rec: rec, eval: eval}
 }
 
 type Item struct {
@@ -41,6 +44,10 @@ type Item struct {
 	Sira            int     `json:"sira"`
 	WorkItemID      *string `json:"work_item_id"`
 	SubcontractorAd *string `json:"subcontractor_adi"`
+
+	MalzemeBirimFiyat *float64     `json:"malzeme_birim_fiyat"`
+	IscilikBirimFiyat *float64     `json:"iscilik_birim_fiyat"`
+	Assignments       []Assignment `json:"assignments"`
 }
 
 // List — proje keşif kalemlerini kategori/sıra sırasıyla döner.
@@ -54,7 +61,8 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.db.Query(r.Context(), `
 		SELECT psi.id, psi.project_id, psi.kategori, COALESCE(psi.poz_no,''), psi.tanim,
 		       psi.birim, psi.miktar, psi.birim_fiyat, COALESCE(psi.para_birimi,'TRY'),
-		       COALESCE(psi.aciklama,''), psi.sira, wi.id, s.company_name
+		       COALESCE(psi.aciklama,''), psi.sira, wi.id, s.company_name,
+		       psi.malzeme_birim_fiyat::float8, psi.iscilik_birim_fiyat::float8
 		FROM project_survey_items psi
 		LEFT JOIN work_items wi ON wi.id = psi.work_item_id AND wi.deleted_at IS NULL
 		LEFT JOIN subcontractors s ON s.id = wi.subcontractor_id
@@ -71,7 +79,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		var it Item
 		if err := rows.Scan(&it.ID, &it.ProjectID, &it.Kategori, &it.PozNo, &it.Tanim,
 			&it.Birim, &it.Miktar, &it.BirimFiyat, &it.ParaBirimi, &it.Aciklama, &it.Sira,
-			&it.WorkItemID, &it.SubcontractorAd); err != nil {
+			&it.WorkItemID, &it.SubcontractorAd, &it.MalzemeBirimFiyat, &it.IscilikBirimFiyat); err != nil {
 			httpx.Internal(w, r)
 			return
 		}
@@ -80,6 +88,22 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	if err := rows.Err(); err != nil {
 		httpx.Internal(w, r)
 		return
+	}
+
+	prices := false
+	if uid, ok := auth.UserIDFrom(r.Context()); ok {
+		if prices, err = h.eval.Can(r.Context(), uid, &pid, pricePerm); err != nil {
+			httpx.Internal(w, r)
+			return
+		}
+	}
+	atamalar, err := Assignments(r.Context(), h.db, pid, prices)
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	for i := range items {
+		items[i].Assignments = atamalar[items[i].ID]
 	}
 
 	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
@@ -111,15 +135,18 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		body.ParaBirimi = "TRY"
 	}
 
+	total, mal, isc := SplitPrice(body.BirimFiyat, body.MalzemeBirimFiyat, body.IscilikBirimFiyat)
+
 	var id string
 	err = h.db.QueryRow(r.Context(), `
 		INSERT INTO project_survey_items
-		    (project_id, kategori, poz_no, tanim, birim, miktar, birim_fiyat, para_birimi, aciklama, sira)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+		    (project_id, kategori, poz_no, tanim, birim, miktar, birim_fiyat, para_birimi, aciklama, sira,
+		     malzeme_birim_fiyat, iscilik_birim_fiyat)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
 		RETURNING id`,
 		pid, body.Kategori, nilStr(body.PozNo), body.Tanim,
-		body.Birim, money.Round2(body.Miktar), money.Round2(body.BirimFiyat), body.ParaBirimi,
-		nilStr(body.Aciklama), body.Sira,
+		body.Birim, money.Round2(body.Miktar), total, body.ParaBirimi,
+		nilStr(body.Aciklama), body.Sira, mal, isc,
 	).Scan(&id)
 	if err != nil {
 		httpx.Internal(w, r)
@@ -146,6 +173,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	total, mal, isc := SplitPrice(body.BirimFiyat, body.MalzemeBirimFiyat, body.IscilikBirimFiyat)
 	tag, err := h.db.Exec(r.Context(), `
 		UPDATE project_survey_items SET
 		    kategori=COALESCE(NULLIF($3,''), kategori),
@@ -153,12 +181,13 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		    birim=COALESCE(NULLIF($6,''), birim),
 		    miktar=$7, birim_fiyat=$8,
 		    para_birimi=COALESCE(NULLIF($9,''), para_birimi),
-		    aciklama=$10, sira=$11, updated_at=NOW()
+		    aciklama=$10, sira=$11,
+		    malzeme_birim_fiyat=$12, iscilik_birim_fiyat=$13, updated_at=NOW()
 		WHERE id=$1 AND project_id=$2`,
 		itemID, pid,
 		body.Kategori, nilStr(body.PozNo), body.Tanim,
-		body.Birim, money.Round2(body.Miktar), money.Round2(body.BirimFiyat), body.ParaBirimi,
-		nilStr(body.Aciklama), body.Sira,
+		body.Birim, money.Round2(body.Miktar), total, body.ParaBirimi,
+		nilStr(body.Aciklama), body.Sira, mal, isc,
 	)
 	if err != nil {
 		httpx.Internal(w, r)
@@ -300,13 +329,15 @@ func (h *Handler) ImportItems(w http.ResponseWriter, r *http.Request) {
 		if paraBirimi == "" {
 			paraBirimi = "TRY"
 		}
+		total, mal, isc := SplitPrice(row.BirimFiyat, row.Malzeme, row.Iscilik)
 		if _, err := tx.Exec(r.Context(), `
 			INSERT INTO project_survey_items
-			    (project_id, kategori, poz_no, tanim, birim, miktar, birim_fiyat, para_birimi, aciklama, sira)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+			    (project_id, kategori, poz_no, tanim, birim, miktar, birim_fiyat, para_birimi, aciklama, sira,
+			     malzeme_birim_fiyat, iscilik_birim_fiyat)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
 			pid, kategori, nilStr(strings.TrimSpace(row.PozNo)), tanim,
-			birim, money.Round2(row.Miktar), money.Round2(row.BirimFiyat), paraBirimi,
-			nilStr(strings.TrimSpace(row.Aciklama)), nextSira[kategori],
+			birim, money.Round2(row.Miktar), total, paraBirimi,
+			nilStr(strings.TrimSpace(row.Aciklama)), nextSira[kategori], mal, isc,
 		); err != nil {
 			httpx.Internal(w, r)
 			return

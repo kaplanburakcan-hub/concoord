@@ -837,7 +837,14 @@ func (h *Handler) ListWorkItems(w http.ResponseWriter, r *http.Request) {
 		}
 		srows, err := h.pool.Query(r.Context(),
 			`SELECT work_item_id, birim_fiyat::float8 FROM project_survey_items
-			 WHERE work_item_id = ANY($1::uuid[])`, ids)
+			 WHERE work_item_id = ANY($1::uuid[])
+			 UNION ALL
+			 -- ayrı atamada taşeron fiyatı kendi bileşeninin keşif fiyatıyla kıyaslanır
+			 SELECT a.work_item_id,
+			        (CASE a.component WHEN 'malzeme' THEN psi.malzeme_birim_fiyat ELSE psi.iscilik_birim_fiyat END)::float8
+			 FROM survey_assignments a JOIN project_survey_items psi ON psi.id = a.survey_item_id
+			 WHERE a.work_item_id = ANY($1::uuid[])
+			   AND (CASE a.component WHEN 'malzeme' THEN psi.malzeme_birim_fiyat ELSE psi.iscilik_birim_fiyat END) IS NOT NULL`, ids)
 		if err != nil {
 			httpx.Internal(w, r)
 			return
@@ -1078,6 +1085,9 @@ func (h *Handler) DeleteWorkItem(w http.ResponseWriter, r *http.Request) {
 	if _, err := h.pool.Exec(r.Context(),
 		`UPDATE project_survey_items SET work_item_id=NULL, updated_at=now() WHERE work_item_id=$1`, wid); err != nil {
 		h.log.Error("keşif bağı kaldırılamadı", "err", err)
+	}
+	if _, err := h.pool.Exec(r.Context(), `DELETE FROM survey_assignments WHERE work_item_id=$1`, wid); err != nil {
+		h.log.Error("ayrı atama kaldırılamadı", "err", err)
 	}
 	m := audit.MetaFrom(r.Context())
 	h.rec.Record(r.Context(), audit.Entry{

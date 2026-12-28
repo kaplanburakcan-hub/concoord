@@ -111,8 +111,10 @@ func BuildSurveyPlan(items []SurveyItem) []PlannedCategory {
 
 func (h *Handler) loadSurveyItems(ctx context.Context, projectID uuid.UUID) ([]SurveyItem, error) {
 	rows, err := h.pool.Query(ctx, `
-		SELECT id, kategori, tanim, sira, miktar::float8, birim_fiyat::float8, work_item_id
-		FROM project_survey_items WHERE project_id=$1`, projectID)
+		SELECT id, kategori, tanim, sira, miktar::float8, birim_fiyat::float8,
+		       COALESCE(work_item_id, (SELECT a.work_item_id FROM survey_assignments a
+		         WHERE a.survey_item_id = psi.id AND a.component = 'iscilik'))
+		FROM project_survey_items psi WHERE project_id=$1`, projectID)
 	if err != nil {
 		return nil, err
 	}
