@@ -35,6 +35,7 @@ import PurchaseOrdersPage from "./pages/procurement/PurchaseOrdersPage";
 import PurchaseOrderDetailPage from "./pages/procurement/PurchaseOrderDetailPage";
 import NotificationPrefsPage from "./pages/notifications/NotificationPrefsPage";
 import FindingsPage from "./pages/ohs/FindingsPage";
+import UygunlukPage from "./pages/ohs/UygunlukPage";
 import InspectionsPage from "./pages/ohs/InspectionsPage";
 import InspectionFormPage from "./pages/ohs/InspectionFormPage";
 import PenaltiesPage from "./pages/ohs/PenaltiesPage";
@@ -328,6 +329,14 @@ export default function App() {
                         element={
                           <RequirePerm perm="ohs.view">
                             <FindingsPage />
+                          </RequirePerm>
+                        }
+                      />
+                      <Route
+                        path="/isg/uygunluk"
+                        element={
+                          <RequirePerm perm="ohs.view">
+                            <UygunlukPage />
                           </RequirePerm>
                         }
                       />

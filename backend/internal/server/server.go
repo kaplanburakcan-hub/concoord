@@ -589,6 +589,10 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			pr.With(mw.RequirePermission("ohs.view")).Get("/projects/{projectID}/ohs/inspections/{id}", ohsH.GetInspection)
 
 			// Bulgular — yaşam döngüsü Open→InProgress→Closed, termin takibi.
+			pr.With(mw.RequirePermission("ohs.view")).Get("/projects/{projectID}/isg/uygunluk", ohsH.ListUygunluk)
+			pr.With(mw.RequirePermission("ohs.perform_inspection")).Post("/projects/{projectID}/isg/kayit", ohsH.SaveUygunlukKayit)
+			pr.With(mw.RequirePermission("ohs.perform_inspection")).Delete("/projects/{projectID}/isg/kayit/{id}", ohsH.DeleteUygunlukKayit)
+			pr.With(mw.RequirePermission("ohs.manage_checklists")).Post("/projects/{projectID}/isg/gereklilik", ohsH.SaveGereklilik)
 			pr.With(mw.RequirePermission("ohs.view")).Get("/projects/{projectID}/ohs/findings", ohsH.ListFindings)
 			pr.With(mw.RequirePermission("ohs.perform_inspection")).Post("/projects/{projectID}/ohs/findings", ohsH.CreateFinding)
 			pr.With(mw.RequirePermission("ohs.view")).Post("/projects/{projectID}/ohs/findings/{id}/start", ohsH.StartFinding)

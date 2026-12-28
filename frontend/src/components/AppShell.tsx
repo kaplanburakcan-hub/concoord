@@ -122,6 +122,7 @@ const GROUPS: NavGroup[] = [
         to: "/isg", label: "İSG & OSGB", perm: "ohs.view", icon: I.isg,
         children: [
           { to: "/isg", label: "Bulgular", end: true },
+          { to: "/isg/uygunluk", label: "Personel Eksikleri" },
           { to: "/isg/denetimler", label: "Denetimler" },
           { to: "/isg/cezalar", label: "Cezalar" },
         ],
