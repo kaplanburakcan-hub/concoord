@@ -48,6 +48,8 @@ type Kalem struct {
 	Gerceklesen float64  `json:"gerceklesen"`
 	// MaasGideri: Gerceklesen içindeki otomatik maaş tahakkuku.
 	MaasGideri float64 `json:"maas_gideri"`
+	// KiraGideri: Gerceklesen içindeki makine kirası (hesap + fatura).
+	KiraGideri float64 `json:"kira_gideri"`
 }
 
 type Gider struct {
@@ -157,7 +159,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		SELECT k.id::text, k.kategori, k.bolum, k.ad, k.birim, k.miktar::float8, k.sure::float8, k.is_suresince, k.birim_fiyat::float8,
 		       `+planlananSQL+`::float8,
 		       COALESCE((SELECT sum(g.tutar) FROM endirekt_giderleri g WHERE g.kalem_id=k.id),0)::float8,
-		       0::float8
+		       0::float8, 0::float8
 		FROM endirekt_kalemleri k
 		WHERE k.project_id=$1 ORDER BY k.sira, k.created_at, k.ad`, pid, sure.Ay)
 	if err != nil {
@@ -186,12 +188,28 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		}
 		maas[m.KalemID] += m.Toplam
 	}
+	makineler, err := h.kiralar(r.Context(), pid, bugunUTC())
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	kiralar := map[string]float64{}
+	baglanmamisKira := 0.0
+	for _, m := range makineler {
+		if m.KalemID == "" {
+			baglanmamisKira += m.Toplam
+		}
+		kiralar[m.KalemID] += m.Toplam
+	}
 	for i := range list {
-		list[i].MaasGideri = math.Round(maas[list[i].ID]*100) / 100
-		list[i].Gerceklesen = math.Round((list[i].Gerceklesen+maas[list[i].ID])*100) / 100
+		id := list[i].ID
+		list[i].MaasGideri = math.Round(maas[id]*100) / 100
+		list[i].KiraGideri = math.Round(kiralar[id]*100) / 100
+		list[i].Gerceklesen = math.Round((list[i].Gerceklesen+maas[id]+kiralar[id])*100) / 100
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"kategoriler": Kategoriler, "kalemler": list, "is_suresi": sure,
-		"baglanmamis_maas": math.Round(baglanmamis*100) / 100})
+		"baglanmamis_maas": math.Round(baglanmamis*100) / 100,
+		"baglanmamis_kira": math.Round(baglanmamisKira*100) / 100})
 }
 
 // Sablon — standart kalem listesini projeye ekler; var olanlar atlanır.
