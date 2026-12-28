@@ -10,7 +10,7 @@ import NotificationBell from "./NotificationBell";
 import NotificationsSidebar from "./NotificationsSidebar";
 import HeaderClock from "./HeaderClock";
 
-type AltKirilim = { to: string; label: string; end?: boolean };
+type AltKirilim = { to: string; label: string; end?: boolean; perm?: string };
 type NavDef = {
   to: string; label: string; perm?: string; icon: ReactNode; badge?: number; end?: boolean;
   children?: AltKirilim[];
@@ -122,7 +122,7 @@ const GROUPS: NavGroup[] = [
         to: "/isg", label: "İSG & OSGB", perm: "ohs.view", icon: I.isg,
         children: [
           { to: "/isg", label: "Bulgular", end: true },
-          { to: "/isg/uygunluk", label: "Personel Eksikleri" },
+          { to: "/isg/uygunluk", label: "Personel Eksikleri", perm: "ohs.view_personnel" },
           { to: "/isg/denetimler", label: "Denetimler" },
           { to: "/isg/cezalar", label: "Cezalar" },
         ],
@@ -457,17 +457,20 @@ function SideLink({ item }: { item: NavDef }) {
 
       {inSection && (
         <div className="mb-1 ml-[30px] border-l pl-3" style={{ borderColor: "var(--chrome-border)" }}>
-          {item.children!.map((c) => (
-            <NavLink
-              key={c.to}
-              to={c.to}
-              end={c.end}
-              className="block py-1.5 text-[13px] transition"
-              style={({ isActive }) => ({ color: isActive ? "var(--group-accent)" : "var(--chrome-text-2)" })}
-            >
-              {c.label}
-            </NavLink>
-          ))}
+          {item.children!.map((c) => {
+            const link = (
+              <NavLink
+                key={c.to}
+                to={c.to}
+                end={c.end}
+                className="block py-1.5 text-[13px] transition"
+                style={({ isActive }) => ({ color: isActive ? "var(--group-accent)" : "var(--chrome-text-2)" })}
+              >
+                {c.label}
+              </NavLink>
+            );
+            return c.perm ? <Can key={c.to} perm={c.perm}>{link}</Can> : link;
+          })}
         </div>
       )}
     </>

@@ -335,7 +335,7 @@ export default function App() {
                       <Route
                         path="/isg/uygunluk"
                         element={
-                          <RequirePerm perm="ohs.view">
+                          <RequirePerm perm="ohs.view_personnel">
                             <UygunlukPage />
                           </RequirePerm>
                         }

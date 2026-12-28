@@ -105,6 +105,7 @@ var AllPermissions = []PermissionDef{
 	{"schedule", "freeze_baseline", "İş programı revizyonunu (baseline) dondur"},
 
 	{"ohs", "view", "İSG kayıtlarını görüntüle"},
+	{"ohs", "view_personnel", "Personelin İSG durumunu (eksik belge, muayene sonucu) gör"},
 	{"ohs", "perform_inspection", "İSG denetimi yap"},
 	{"ohs", "issue_penalty", "İSG ceza tutanağı kes"},
 	{"ohs", "manage_checklists", "İSG checklist şablonlarını yönet"},
@@ -157,7 +158,7 @@ var roleDefaults = map[string][]string{
 		"attendance.view", "attendance.view_location", "attendance.record",
 		"attendance.adjust", "attendance.approve", "attendance.manage_geofences",
 		"schedule.view", "schedule.edit", "schedule.freeze_baseline",
-		"ohs.view", "ohs.issue_penalty", "ohs.manage_checklists",
+		"ohs.view", "ohs.view_personnel", "ohs.issue_penalty", "ohs.manage_checklists",
 		"admin.view_audit_log",
 	},
 	"SiteManager": {
@@ -178,7 +179,7 @@ var roleDefaults = map[string][]string{
 		"schedule.view", "schedule.edit",
 		// Not: freeze_baseline VARSAYILAN DEĞİL — idareye verilen resmi program
 		// revizyonu, progress_payments.finalize ile aynı ilkeyle PM'e özel.
-		"ohs.view", "ohs.perform_inspection", "ohs.issue_penalty",
+		"ohs.view", "ohs.view_personnel", "ohs.perform_inspection", "ohs.issue_penalty",
 		"admin.view_audit_log",
 	},
 	"SiteEngineer": {
@@ -194,13 +195,13 @@ var roleDefaults = map[string][]string{
 		"procurement.view", "procurement.create_pr",
 		"attendance.view",
 		"schedule.view",
-		"ohs.view", "ohs.perform_inspection",
+		"ohs.view", "ohs.view_personnel", "ohs.perform_inspection",
 		// Not: view_financials ve generate_weekly VARSAYILAN DEĞİL —
 		// saha mühendisi günlük rapor girer, haftalık raporu göremez/üretemez.
 		// Aynı ilke: attendance.view_location/adjust/approve de VARSAYILAN DEĞİL.
 	},
 	"SubcontractorRep": {
-		"projects.view", "ncr.view", "ohs.view",
+		"projects.view", "ncr.view", "ohs.view", "ohs.view_personnel",
 		"contracts.view",
 		"progress_payments.view", "progress_payments.create_draft", "progress_payments.edit_draft",
 		"progress_payments.submit", "progress_payments.view_financials",
@@ -252,7 +253,7 @@ var roleDefaults = map[string][]string{
 		"correspondence.view",
 		"tasks.view", "tasks.create", "tasks.edit_own", "tasks.assign",
 		"reports.view",
-		"ohs.view", "ohs.perform_inspection", "ohs.issue_penalty", "ohs.manage_checklists",
+		"ohs.view", "ohs.view_personnel", "ohs.perform_inspection", "ohs.issue_penalty", "ohs.manage_checklists",
 	},
 }
 

@@ -66,6 +66,8 @@ var registry = []Step{
 	{Name: "0016_taseron_gorunumu_izin_sync", Run: stepFaz2PermSync},
 	// İşveren (Client) salt okunur görünüm izinleri (E14, sahip görünümü).
 	{Name: "0017_sahip_gorunumu_izin_sync", Run: stepFaz2PermSync},
+	// Personel İSG eksik listesi: ohs.view_personnel (müşteri rolü hariç).
+	{Name: "0018_isg_personel_izin_sync", Run: stepFaz2PermSync},
 }
 
 // stepFaz2PermSync — izin sözlüğünü ve rol varsayılanlarını yeniden senkronlar.
