@@ -1,0 +1,255 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, RequestError } from "../../api/client";
+import { useAuth } from "../../auth/AuthContext";
+import { useProjects } from "../../projects/ProjectContext";
+import MoneyInput from "../../components/MoneyInput";
+import { amountToInput, trToNumber } from "../../lib/money";
+import EndirektGiderler from "./EndirektGiderler";
+
+// Endirekt giderler: kalem listesi, planlanan (adet × süre × birim fiyat) ve
+// gerçekleşen. Kalem eklenip çıkarılabilir; gider yalnız listedeki kaleme girilir.
+
+type Kategori = { kod: string; ad: string; butce_kodu: string };
+export type Kalem = {
+  id: string; kategori: string; bolum: string; ad: string; birim: string;
+  miktar: number | null; sure: number | null; birim_fiyat: number | null;
+  planlanan: number; gerceklesen: number;
+};
+
+export const inp = "rounded-md border border-beton-800 bg-beton-950 px-2 py-1 text-sm text-beton-200 outline-none focus:border-emniyet-500";
+export const para = (v: number) => v.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export function hataMetni(e: unknown): string {
+  const d = e instanceof RequestError ? Object.values(e.api?.details ?? {}) : [];
+  return d.length ? d.join("; ") : e instanceof Error ? e.message : "İşlem başarısız.";
+}
+const toplam = (ks: Kalem[], alan: "planlanan" | "gerceklesen") => ks.reduce((s, k) => s + Math.round(k[alan] * 100), 0) / 100;
+const metin = (v: number | null) => (v == null ? "" : String(v).replace(".", ","));
+const sayi = (s: string) => (s.trim() === "" ? null : trToNumber(s));
+
+export default function EndirektPage() {
+  const { current } = useProjects();
+  const { can } = useAuth();
+  const pid = current?.id;
+  const duzenler = can("budget.edit");
+  const [kategoriler, setKategoriler] = useState<Kategori[]>([]);
+  const [kalemler, setKalemler] = useState<Kalem[]>([]);
+  const [yuklendi, setYuklendi] = useState(false);
+  const [acik, setAcik] = useState<Set<string>>(new Set());
+  const [sadeceGirilen, setSadeceGirilen] = useState(false);
+  const [ara, setAra] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const yukle = useCallback(async () => {
+    if (!pid) return;
+    try {
+      const r = await api<{ kategoriler: Kategori[]; kalemler: Kalem[] }>(`/projects/${pid}/endirekt`, { projectId: pid });
+      setKategoriler(r.kategoriler);
+      setKalemler(r.kalemler);
+    } catch (e) {
+      setErr(hataMetni(e));
+    } finally {
+      setYuklendi(true);
+    }
+  }, [pid]);
+  useEffect(() => { setYuklendi(false); setErr(null); yukle(); }, [yukle]);
+
+  if (!pid) return <p className="p-6 text-beton-400">Önce bir proje seçin.</p>;
+  if (!yuklendi) return <p className="p-6 text-beton-400">Yükleniyor…</p>;
+
+  async function istek(yol: string, method: "POST" | "DELETE", body?: unknown): Promise<boolean> {
+    setErr(null);
+    try {
+      await api(`/projects/${pid}/endirekt${yol}`, { method, projectId: pid, body });
+      await yukle();
+      return true;
+    } catch (e) {
+      setErr(hataMetni(e));
+      return false;
+    }
+  }
+
+  async function sablonYukle() {
+    setBusy(true);
+    await istek("/sablon", "POST");
+    setBusy(false);
+  }
+
+  const q = ara.toLocaleLowerCase("tr-TR");
+  const suzulen = kalemler.filter((k) =>
+    (!sadeceGirilen || k.planlanan > 0 || k.gerceklesen > 0) && (!q || k.ad.toLocaleLowerCase("tr-TR").includes(q)));
+  const plan = toplam(kalemler, "planlanan");
+  const gercek = toplam(kalemler, "gerceklesen");
+
+  const kart = (ad: string, v: number, cls = "text-beton-100") => (
+    <div className="rounded-xl border border-beton-800 bg-beton-900 p-4">
+      <div className="text-xs text-beton-400">{ad}</div>
+      <div className={`mt-1 text-xl font-semibold tabular-nums ${cls}`}>{para(v)} TL</div>
+    </div>
+  );
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-4 p-4 xl:p-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">Endirekt Giderler</h1>
+          <p className="mt-1 text-sm text-beton-400">Tutarlar KDV hariç. Süre boş bırakılırsa kalem tek sefer sayılır.</p>
+        </div>
+        {duzenler && (
+          <button type="button" onClick={sablonYukle} disabled={busy}
+            className="rounded-md border border-beton-700 px-3 py-1.5 text-sm text-beton-300 hover:text-beton-100 disabled:opacity-50">
+            {kalemler.length === 0 ? "Standart kalem listesini yükle" : "Eksik standart kalemleri ekle"}
+          </button>
+        )}
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        {kart("Planlanan", plan)}
+        {kart("Gerçekleşen", gercek)}
+        {kart("Kalan", plan - gercek, plan - gercek < 0 ? "text-red-500" : "text-green-600")}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <input className={inp + " w-56"} placeholder="Kalem ara…" value={ara} onChange={(e) => setAra(e.target.value)} />
+        <label className="flex items-center gap-2 text-sm text-beton-300">
+          <input type="checkbox" checked={sadeceGirilen} onChange={(e) => setSadeceGirilen(e.target.checked)} /> Yalnız tutar girilenler
+        </label>
+      </div>
+      {err && <p className="text-sm text-red-400">{err}</p>}
+
+      {kategoriler.map((c) => {
+        const tum = kalemler.filter((k) => k.kategori === c.kod);
+        const gorunen = suzulen.filter((k) => k.kategori === c.kod);
+        const ac = acik.has(c.kod) || (!!q && gorunen.length > 0);
+        const bolumler = [...new Set(gorunen.map((k) => k.bolum))];
+        const p = toplam(tum, "planlanan");
+        const g = toplam(tum, "gerceklesen");
+        return (
+          <section key={c.kod} className="rounded-lg border border-beton-800 bg-beton-900">
+            <button type="button" aria-expanded={ac} className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left"
+              onClick={() => setAcik((s) => { const n = new Set(s); if (!n.delete(c.kod)) n.add(c.kod); return n; })}>
+              <span className="flex-1 text-sm font-semibold text-beton-200">{ac ? "▾" : "▸"} {c.ad}
+                <span className="ml-2 text-xs font-normal text-beton-500">{tum.length} kalem · bütçe {c.butce_kodu}</span>
+              </span>
+              <span className="text-xs text-beton-400">Planlanan <b className="tabular-nums text-beton-100">{para(p)}</b></span>
+              <span className="text-xs text-beton-400">Gerçekleşen <b className={`tabular-nums ${g > p ? "text-red-500" : "text-beton-100"}`}>{para(g)}</b></span>
+            </button>
+            {ac && (
+              <div className="overflow-x-auto border-t border-beton-800">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs uppercase tracking-wide text-beton-500">
+                      {["Kalem", "Miktar", "Süre (ay)", "Birim fiyat", "Planlanan", "Gerçekleşen", ""].map((b, i) => (
+                        <th key={i} className="px-1 py-2 font-medium first:pl-3">{b}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  {bolumler.map((b) => (
+                    <tbody key={b}>
+                      {b && <tr><td colSpan={7} className="bg-beton-950/40 px-4 py-1 text-xs font-semibold text-beton-400">{b}</td></tr>}
+                      {gorunen.filter((k) => k.bolum === b).map((k) => (
+                        <KalemSatiri key={`${k.id}:${k.miktar}:${k.sure}:${k.birim_fiyat}:${k.ad}`} k={k} pid={pid} duzenler={duzenler}
+                          istek={istek} yukle={yukle} />
+                      ))}
+                    </tbody>
+                  ))}
+                </table>
+                {gorunen.length === 0 && (
+                  <p className="px-4 py-3 text-sm text-beton-400">{tum.length === 0 ? "Bu başlıkta henüz kalem yok." : "Süzgece uyan kalem yok."}</p>
+                )}
+                {duzenler && <KalemEkle kategori={c.kod} bolumler={[...new Set(tum.map((k) => k.bolum).filter(Boolean))]} istek={istek} />}
+              </div>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+type Istek = (yol: string, method: "POST" | "DELETE", body?: unknown) => Promise<boolean>;
+
+function KalemSatiri({ k, pid, duzenler, istek, yukle }: {
+  k: Kalem; pid: string; duzenler: boolean; istek: Istek; yukle: () => Promise<void>;
+}) {
+  const [ad, setAd] = useState(k.ad);
+  const [miktar, setMiktar] = useState(metin(k.miktar));
+  const [sure, setSure] = useState(metin(k.sure));
+  const [fiyat, setFiyat] = useState(k.birim_fiyat == null ? "" : amountToInput(k.birim_fiyat));
+  const [giderAcik, setGiderAcik] = useState(false);
+  const [adDuzenle, setAdDuzenle] = useState(false);
+
+  // Odak satırdan çıkınca, değişiklik varsa kaydedilir.
+  function kaydet(e: React.FocusEvent<HTMLTableRowElement>) {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    const yeni = { miktar: sayi(miktar), sure: sayi(sure), birim_fiyat: sayi(fiyat) };
+    if (ad.trim() === k.ad && yeni.miktar === k.miktar && yeni.sure === k.sure && yeni.birim_fiyat === k.birim_fiyat) return;
+    istek("/kalemler", "POST", { id: k.id, kategori: k.kategori, bolum: k.bolum, ad, birim: k.birim, ...yeni });
+  }
+
+  const sayiKutusu = (v: string, set: (s: string) => void, etiket: string) => (
+    <input className={inp + " w-14 text-right"} inputMode="decimal" aria-label={`${k.ad} ${etiket}`} value={v} disabled={!duzenler}
+      onChange={(e) => set(e.target.value.replace(/[^\d,]/g, ""))} />
+  );
+
+  return (
+    <>
+      <tr className="border-t border-beton-800" onBlur={kaydet}>
+        <td className="w-full py-1 pl-3 pr-1">
+          {adDuzenle ? (
+            <input className={inp + " w-full min-w-[150px]"} aria-label="Kalem adı" autoFocus value={ad}
+              onChange={(e) => setAd(e.target.value)} />
+          ) : duzenler ? (
+            <button type="button" title="Adı düzenle" onClick={() => setAdDuzenle(true)} className="text-left text-beton-200 hover:underline">{ad}</button>
+          ) : (
+            <span className="text-beton-200">{k.ad}</span>
+          )}
+          <div className="text-xs text-beton-500">{k.birim}</div>
+        </td>
+        <td className="px-1">{sayiKutusu(miktar, setMiktar, "miktar")}</td>
+        <td className="px-1">{sayiKutusu(sure, setSure, "süre")}</td>
+        <td className="px-1"><MoneyInput className={inp + " w-24 text-right"} testId={`fiyat-${k.id}`} value={fiyat} disabled={!duzenler} onChange={setFiyat} /></td>
+        <td className="px-1 text-right tabular-nums text-beton-100">{para(k.planlanan)}</td>
+        <td className="px-1 text-right tabular-nums text-beton-300">{para(k.gerceklesen)}</td>
+        <td className="whitespace-nowrap py-1 pl-1 pr-3 text-right text-xs leading-5">
+          <button type="button" onClick={() => setGiderAcik(!giderAcik)} className="text-emniyet-400 hover:underline">
+            {duzenler ? "Gider" : "Giderler"}
+          </button>
+          {duzenler && (
+            <button type="button" className="block w-full text-right text-red-400 hover:underline"
+              onClick={() => { if (window.confirm(`"${k.ad}" kalemi silinsin mi?`)) istek(`/kalemler/${k.id}`, "DELETE"); }}>Sil</button>
+          )}
+        </td>
+      </tr>
+      {giderAcik && (
+        <tr>
+          <td colSpan={7} className="bg-beton-950/40 px-4 py-3">
+            <EndirektGiderler projectId={pid} kalemId={k.id} duzenler={duzenler} onDegisti={yukle} />
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+function KalemEkle({ kategori, bolumler, istek }: { kategori: string; bolumler: string[]; istek: Istek }) {
+  const [f, setF] = useState<{ ad: string; bolum: string; birim: string } | null>(null);
+  if (!f) {
+    return (
+      <div className="border-t border-beton-800 px-4 py-2">
+        <button type="button" onClick={() => setF({ ad: "", bolum: bolumler[0] ?? "", birim: "adet" })} className="text-xs text-emniyet-400 hover:underline">+ Kalem ekle</button>
+      </div>
+    );
+  }
+  return (
+    <form className="flex flex-wrap items-center gap-2 border-t border-beton-800 px-4 py-2"
+      onSubmit={async (e) => { e.preventDefault(); if (await istek("/kalemler", "POST", { kategori, ...f })) setF(null); }}>
+      <input className={inp + " min-w-[220px] flex-1"} placeholder="Kalem adı *" autoFocus value={f.ad} onChange={(e) => setF({ ...f, ad: e.target.value })} />
+      <input className={inp} placeholder="Bölüm" list={`bolum-${kategori}`} value={f.bolum} onChange={(e) => setF({ ...f, bolum: e.target.value })} />
+      <datalist id={`bolum-${kategori}`}>{bolumler.map((b) => <option key={b} value={b} />)}</datalist>
+      <input className={inp + " w-24"} placeholder="Birim" value={f.birim} onChange={(e) => setF({ ...f, birim: e.target.value })} />
+      <button type="submit" disabled={!f.ad.trim()} className="rounded-md bg-emniyet-500 px-3 py-1 text-xs font-medium text-white-solid disabled:opacity-50">Ekle</button>
+      <button type="button" onClick={() => setF(null)} className="text-xs text-beton-400">Vazgeç</button>
+    </form>
+  );
+}

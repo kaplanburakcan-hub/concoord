@@ -288,6 +288,29 @@ func (h *Handler) PaymentPlans(w http.ResponseWriter, r *http.Request) {
 	}
 	rows.Close()
 
+	// Endirekt giderlerden ödeme tarihi girilenler.
+	rows, err = h.pool.Query(r.Context(), `
+		SELECT source_id::text, amount::float8, to_char(event_date,'YYYY-MM-DD'), description
+		FROM cash_events
+		WHERE project_id=$1 AND source_entity='endirekt_gider' AND deleted_at IS NULL
+		  AND event_date BETWEEN $2 AND $3`,
+		pid, fromS, toS)
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	for rows.Next() {
+		var p PlanRow
+		if err := rows.Scan(&p.ID, &p.Amount, &p.EventDate, &p.Description); err != nil {
+			rows.Close()
+			httpx.Internal(w, r)
+			return
+		}
+		p.SourceType, p.Direction, p.Link = "endirekt_gider", "out", "/proje/endirekt"
+		out = append(out, p)
+	}
+	rows.Close()
+
 	// Tarihe göre (en yeni önce) sırala.
 	sort.Slice(out, func(i, j int) bool { return out[i].EventDate > out[j].EventDate })
 

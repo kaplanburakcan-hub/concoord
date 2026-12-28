@@ -10,7 +10,7 @@ import { useProjects } from "../ProjectContext";
 
 type Payment = {
   id: string;
-  source_type: "progress_payment_disbursement" | "supplier_payment" | "po_payment" | "idari_hakedis" | "idari_avans";
+  source_type: "progress_payment_disbursement" | "supplier_payment" | "po_payment" | "idari_hakedis" | "idari_avans" | "endirekt_gider";
   direction: "in" | "out";
   description: string;
   amount: number;
@@ -25,6 +25,7 @@ const SOURCE_LABEL: Record<Payment["source_type"], string> = {
   supplier_payment: "Tedarikçi Ekstresi",
   po_payment: "Sipariş Ödemesi",
   idari_hakedis: "İdari Hakediş",
+  endirekt_gider: "Endirekt Gider",
   idari_avans: "İdari Avans",
 };
 const METHOD_LABEL: Record<string, string> = { nakit: "Nakit", havale: "Havale", cek: "Çek" };

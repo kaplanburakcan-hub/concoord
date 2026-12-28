@@ -68,6 +68,7 @@ const GROUPS: NavGroup[] = [
       { to: "/proje/paydaslar", label: "Proje Paydaşları", perm: "projects.view", icon: I.kullanici },
       { to: "/proje/kesif", label: "Proje Keşfi", perm: "projects.view", icon: I.dok },
       { to: "/proje/butce", label: "Proje Bütçesi", perm: "projects.view", icon: I.dok },
+      { to: "/proje/endirekt", label: "Endirekt Giderler", perm: "budget.view", icon: I.dok },
       { to: "/proje/ana-sozlesme", label: "Ana Sözleşme", perm: "projects.view", icon: I.sozlesme },
       { to: "/malzeme-onaylari", label: "Malzeme Onayları", perm: "material_approvals.view", icon: I.malzeme },
       { to: "/proje/is-programi", label: "İş Programı", perm: "schedule.view", icon: I.gantt },

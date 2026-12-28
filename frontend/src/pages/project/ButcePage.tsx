@@ -5,6 +5,7 @@ import { useAuth } from "../../auth/AuthContext";
 import { useProjects } from "../../projects/ProjectContext";
 import MoneyInput from "../../components/MoneyInput";
 import OranInput from "../../components/OranInput";
+import EndirekttenAl from "./EndirekttenAl";
 import { amountToInput, trToNumber } from "../../lib/money";
 
 type Line = {
@@ -412,6 +413,10 @@ export default function ButcePage() {
             </div>
           )}
           {err && <p className="text-sm text-red-400">{err}</p>}
+          {can("budget.view") && (
+            <EndirekttenAl projectId={current.id} satirlar={draft}
+              onAl={(t) => setAmounts((a) => ({ ...a, ...Object.fromEntries(Object.entries(t).map(([k, v]) => [k, amountToInput(v)])) }))} />
+          )}
           <button type="button" disabled={busy} onClick={kaydet}
             className="rounded-md bg-emniyet-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
             {revizyonVar ? "Yeni revizyon kaydet" : "Başlangıç bütçesini kaydet"}

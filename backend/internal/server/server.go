@@ -29,6 +29,7 @@ import (
 	"github.com/ipks/ipks/backend/internal/equipmenttransfers"
 	"github.com/ipks/ipks/backend/internal/extensions"
 	"github.com/ipks/ipks/backend/internal/fixedexpenses"
+	"github.com/ipks/ipks/backend/internal/endirekt"
 	"github.com/ipks/ipks/backend/internal/httpx"
 	"github.com/ipks/ipks/backend/internal/idarihakedis"
 	"github.com/ipks/ipks/backend/internal/insurance"
@@ -105,6 +106,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 	}
 	projectH := projects.NewHandler(pool, store, eval, recorder, log)
 	budgetH := budget.NewHandler(pool, recorder, log)
+	endirektH := endirekt.NewHandler(pool, recorder)
 	docH := documents.NewHandler(pool, store, recorder, log)
 	if err := docH.ConfigureDrive(cfg.GoogleServiceAccountJSON, cfg.DriveDrawingsFolderID); err != nil {
 		log.Error("google drive çizim klasörü yapılandırılamadı", "err", err)
@@ -297,6 +299,14 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			pr.With(mw.RequirePermission("projects.delete")).Delete("/projects/{projectID}", projectH.DeleteProject)
 			pr.With(mw.RequirePermission("projects.edit")).Post("/projects/{projectID}/location-map", projectH.RefreshLocationMap)
 			// Proje bütçesi: başlangıç (0) ve revizyonlar; her kayıt tam snapshot.
+			// Endirekt giderler (maaşlar dahil olduğundan bütçe izinleriyle).
+			pr.With(mw.RequirePermission("budget.view")).Get("/projects/{projectID}/endirekt", endirektH.List)
+			pr.With(mw.RequirePermission("budget.edit")).Post("/projects/{projectID}/endirekt/sablon", endirektH.Sablon)
+			pr.With(mw.RequirePermission("budget.edit")).Post("/projects/{projectID}/endirekt/kalemler", endirektH.SaveKalem)
+			pr.With(mw.RequirePermission("budget.edit")).Delete("/projects/{projectID}/endirekt/kalemler/{id}", endirektH.DeleteKalem)
+			pr.With(mw.RequirePermission("budget.view")).Get("/projects/{projectID}/endirekt/kalemler/{id}/giderler", endirektH.ListGiderler)
+			pr.With(mw.RequirePermission("budget.edit")).Post("/projects/{projectID}/endirekt/kalemler/{id}/giderler", endirektH.CreateGider)
+			pr.With(mw.RequirePermission("budget.edit")).Delete("/projects/{projectID}/endirekt/giderler/{giderID}", endirektH.DeleteGider)
 			pr.With(mw.RequirePermission("projects.view")).Get("/projects/{projectID}/budget", budgetH.Get)
 			pr.With(mw.RequirePermission("projects.view")).Get("/projects/{projectID}/budget/revisions", budgetH.Revisions)
 			pr.With(mw.RequirePermission("projects.edit")).Post("/projects/{projectID}/budget/revisions", budgetH.Save)
