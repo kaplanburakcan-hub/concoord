@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { RequestError } from "../../api/client";
+import { odemeEtiketi, tahsilEdildi } from "./tahsilDurumu";
 
 // İdareden alınan avanslar: giriş formu, liste ve hakedişteki mahsup hesabı.
 
@@ -226,10 +227,10 @@ export function AvansListesi({
               Avans No {a.avans_no}{a.avans_tarihi ? ` — ${a.avans_tarihi}` : ""} · {a.aciklama}
             </span>
             <span className="flex items-center gap-2">
-              <span className={`text-xs rounded-full px-2 py-0.5 border ${a.gelen_odeme_tarihi
+              <span className={`text-xs rounded-full px-2 py-0.5 border ${tahsilEdildi(a)
                 ? "bg-green-500/20 text-green-300 border-green-500/40"
                 : "bg-amber-500/15 text-amber-400 border-amber-500/40"}`}>
-                {a.gelen_odeme_tarihi ? "✓ Tahsil edildi" : "Ödeme bekliyor"}
+                {odemeEtiketi(a)}
               </span>
               <button onClick={(e) => { e.stopPropagation(); onSil(a); }} className="text-xs text-red-400 hover:text-red-300">Sil</button>
             </span>

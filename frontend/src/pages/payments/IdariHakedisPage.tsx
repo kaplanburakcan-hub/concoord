@@ -7,6 +7,7 @@ import {
   AvansForm, AvansListesi, kalanAvanslar, kesintiMetni, mahsupOnerisi,
   type Avans, type AvansBody, type KalanAvans,
 } from "./idariAvans";
+import { odemeEtiketi, tahsilEdildi } from "./tahsilDurumu";
 
 // Nakit Akış Faz D — İdari Hakedişler: idare (işveren) tarafından ana
 // yükleniciye ödenen hakedişler, nakit akışının tek "in" (giriş) kaynağı.
@@ -409,6 +410,7 @@ function HakedisForm({
           <label className="block text-xs text-beton-500 mb-1">Gelen Ödeme Tarihi</label>
           <input disabled={!canEdit} type="date" value={f.gelen_odeme_tarihi}
             onChange={(e) => set("gelen_odeme_tarihi", e.target.value)} className={`${inpBase} w-full`} />
+          <p className="mt-1 text-xs text-beton-500">İleri bir tarih beklenen ödeme sayılır.</p>
         </div>
       </div>
 
@@ -661,7 +663,7 @@ export default function IdariHakedisPage() {
   }
 
   const toplamOdenecek = liste.reduce((s, h) => s + h.tutar, 0);
-  const bekleyenTahsil = liste.filter((h) => !h.gelen_odeme_tarihi).reduce((s, h) => s + h.tutar, 0);
+  const bekleyenTahsil = liste.filter((h) => !tahsilEdildi(h)).reduce((s, h) => s + h.tutar, 0);
 
   if (!current) return <p className="text-beton-400 text-sm">Önce üst bardan bir proje seçin.</p>;
 
@@ -725,11 +727,11 @@ export default function IdariHakedisPage() {
 
       <div className="grid grid-cols-2 gap-3">
         <div className="rounded-lg border border-beton-800 bg-beton-900 p-3">
-          <p className="text-xs text-beton-500 mb-1">Toplam Yükleniciye Ödenecek Tutar</p>
+          <p className="text-xs text-beton-500 mb-1">Toplam Hakediş</p>
           <p className="text-lg font-bold text-white">{fmt(toplamOdenecek)} TL</p>
         </div>
         <div className="rounded-lg border border-beton-800 bg-beton-900 p-3">
-          <p className="text-xs text-beton-500 mb-1">Ödeme Tarihi Girilmemiş</p>
+          <p className="text-xs text-beton-500 mb-1">Tahsil Bekleyen</p>
           <p className={`text-lg font-bold ${bekleyenTahsil > 0 ? "text-amber-400" : "text-beton-400"}`}>
             {fmt(bekleyenTahsil)} TL
           </p>
@@ -801,13 +803,13 @@ export default function IdariHakedisPage() {
                   Hakediş No {h.donem_no}{h.hakedis_tarihi ? ` — ${h.hakedis_tarihi}` : ""}
                 </span>
                 <div className="flex items-center gap-2">
-                  {h.gelen_odeme_tarihi ? (
+                  {tahsilEdildi(h) ? (
                     <span className="text-xs bg-green-500/20 text-green-300 border border-green-500/40 rounded-full px-2 py-0.5">
                       ✓ Tahsil edildi
                     </span>
                   ) : (
                     <span className="text-xs bg-amber-500/15 text-amber-400 border border-amber-500/40 rounded-full px-2 py-0.5">
-                      Ödeme bekliyor
+                      {odemeEtiketi(h)}
                     </span>
                   )}
                   <button onClick={(e) => { e.stopPropagation(); setConfirmDelete(h); }}
