@@ -87,9 +87,9 @@ func (h *Handler) applyPlan(ctx context.Context, projectID, actorID uuid.UUID, p
 	for i, name := range phaseOrder {
 		var id uuid.UUID
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO schedule_items (project_id, parent_id, wbs_code, name, sort_order, weight, progress_source)
-			VALUES ($1, NULL, $2, $3, $4, $5, 'manual')
-			RETURNING id`, projectID, fmt.Sprintf("FAZ-%02d", i+1), name, i, phaseWeight[name],
+			INSERT INTO schedule_items (project_id, parent_id, wbs_code, name, sort_order, weight, progress_source, program_type)
+			VALUES ($1, NULL, $2, $3, $4, $5, 'manual', $6)
+			RETURNING id`, projectID, fmt.Sprintf("FAZ-%02d", i+1), name, i, phaseWeight[name], programOf(ctx),
 		).Scan(&id); err != nil {
 			return res, mapImportErr(err)
 		}
@@ -109,14 +109,14 @@ func (h *Handler) applyPlan(ctx context.Context, projectID, actorID uuid.UUID, p
 				project_id, parent_id, wbs_code, name, sort_order, weight, progress_source,
 				source_code, quantity, unit,
 				crew_size, duration_days, planned_start, planned_finish,
-				baseline_start, baseline_finish, attributes)
+				baseline_start, baseline_finish, attributes, program_type)
 			VALUES ($1,$2,$3,$4,$5,$6,$13,
 				$3, $7, NULLIF($8,''),
 				$9, $10, NULLIF($11,'')::date, NULLIF($12,'')::date,
-				NULLIF($11,'')::date, NULLIF($12,'')::date, $14)
+				NULLIF($11,'')::date, NULLIF($12,'')::date, $14, $15)
 			RETURNING id`,
 			projectID, parent, a.Code, a.Name, i, costOf(a),
-			a.Quantity, a.Unit, a.CrewSize, a.DurationDays, a.PlannedStart, a.PlannedFinish, progressSource(a), a.Attributes,
+			a.Quantity, a.Unit, a.CrewSize, a.DurationDays, a.PlannedStart, a.PlannedFinish, progressSource(a), a.Attributes, programOf(ctx),
 		).Scan(&id); err != nil {
 			return res, mapImportErr(err)
 		}
@@ -138,10 +138,10 @@ func (h *Handler) applyPlan(ctx context.Context, projectID, actorID uuid.UUID, p
 			planned_start = c.s, planned_finish = c.f, baseline_start = c.s, baseline_finish = c.f
 		FROM (
 			SELECT parent_id, min(planned_start) AS s, max(planned_finish) AS f
-			FROM schedule_items WHERE project_id = $1 AND parent_id IS NOT NULL AND deleted_at IS NULL
+			FROM schedule_items WHERE project_id = $1 AND program_type = $2 AND parent_id IS NOT NULL AND deleted_at IS NULL
 			GROUP BY parent_id
 		) c
-		WHERE p.id = c.parent_id`, projectID,
+		WHERE p.id = c.parent_id`, projectID, programOf(ctx),
 	); err != nil {
 		return res, err
 	}

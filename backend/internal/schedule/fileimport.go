@@ -458,15 +458,15 @@ func (h *Handler) applyFile(ctx context.Context, projectID, actorID uuid.UUID, f
 				project_id, parent_id, wbs_code, name, sort_order, is_milestone,
 				baseline_start, baseline_finish, actual_start, actual_finish, planned_start, planned_finish,
 				progress_source, manual_progress, weight, duration_days, source_code,
-				attributes, assignments, import_id)
+				attributes, assignments, import_id, program_type)
 			VALUES ($1,$2,$3,$4,$5,$6,
 				NULLIF($7,'')::date, NULLIF($8,'')::date, NULLIF($9,'')::date, NULLIF($10,'')::date,
 				NULLIF($11,'')::date, NULLIF($12,'')::date,
-				'manual', $13, $14, $15, $3, $16, $17, $18)
+				'manual', $13, $14, $15, $3, $16, $17, $18, $19)
 			RETURNING id`,
 			projectID, parent, it.Code, it.Name, i+1, it.Milestone,
 			bs, bf, it.ActualStart, it.ActualFinish, it.Start, it.Finish,
-			it.Percent, it.Weight, it.DurationDays, it.Attributes, it.Assignments, importID,
+			it.Percent, it.Weight, it.DurationDays, it.Attributes, it.Assignments, importID, programOf(ctx),
 		).Scan(&id); err != nil {
 			return res, mapImportErr(err)
 		}
@@ -508,8 +508,8 @@ func (h *Handler) Columns(ctx context.Context, projectID uuid.UUID) ([]FileColum
 	rows, err := h.pool.Query(ctx, `
 		SELECT i.columns FROM schedule_imports i
 		WHERE i.project_id=$1 AND EXISTS (
-			SELECT 1 FROM schedule_items s WHERE s.import_id=i.id AND s.deleted_at IS NULL)
-		ORDER BY i.created_at DESC`, projectID)
+			SELECT 1 FROM schedule_items s WHERE s.import_id=i.id AND s.program_type=$2 AND s.deleted_at IS NULL)
+		ORDER BY i.created_at DESC`, projectID, programOf(ctx))
 	if err != nil {
 		return nil, err
 	}

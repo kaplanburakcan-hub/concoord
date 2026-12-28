@@ -14,6 +14,12 @@ import (
 // dependencies.go) HTTP durum koduna çevirir. Bilinmeyen hata = 500.
 func writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case isLockedErr(err):
+		httpx.Error(w, r, http.StatusConflict, httpx.CodeConflict, lockedMessage, nil)
+	case errors.Is(err, ErrSourceEmpty):
+		httpx.Error(w, r, http.StatusUnprocessableEntity, httpx.CodeValidation, "Kopyalanacak programda kalem yok.", nil)
+	case errors.Is(err, ErrProgramEmpty):
+		httpx.Error(w, r, http.StatusUnprocessableEntity, httpx.CodeValidation, "Boş program onaylanamaz.", nil)
 	case errors.Is(err, ErrNotFound):
 		httpx.Error(w, r, http.StatusNotFound, httpx.CodeNotFound, "Kayıt bulunamadı.", nil)
 	case errors.Is(err, ErrConflict):
@@ -44,7 +50,14 @@ func (h *Handler) ListSchedule(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+	var lock *LockDTO
+	if programOf(r.Context()) == ProgramIdari {
+		if lock, err = h.lockInfo(r.Context(), pid); err != nil {
+			httpx.Internal(w, r)
+			return
+		}
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items, "lock": lock})
 }
 
 // POST /projects/{projectID}/schedule/items

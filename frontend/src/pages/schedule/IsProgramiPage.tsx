@@ -4,7 +4,8 @@ import "frappe-gantt/dist/frappe-gantt.css";
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
 } from "recharts";
-import { api } from "../../api/client";
+import { api, setProgram, type Program } from "./programApi";
+import ProgramKarsilastirma from "./ProgramKarsilastirma";
 import { useProjects } from "../ProjectContext";
 import { useAuth } from "../../auth/AuthContext";
 import EstimateModal from "./EstimateModal";
@@ -46,10 +47,44 @@ function isDone(it: ScheduleItem): boolean {
 }
 function fmtPct(v: number) { return `%${v.toFixed(0)}`; }
 
+const SEKMELER = [
+  ["idari", "İdari Program"], ["uygulama", "Uygulama Programı"], ["karsilastirma", "Karşılaştırma"],
+] as const;
+
 export default function IsProgramiPage() {
   const { current } = useProjects();
+  const [sekme, setSekme] = useState<Program | "karsilastirma">("uygulama");
+
+  if (!current) return <div className="p-8 text-beton-400">Proje seçilmedi.</div>;
+  if (sekme !== "karsilastirma") setProgram(sekme);
+
+  return (
+    <div>
+      <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">İş Programı</h1>
+      <div className="mt-3 inline-flex flex-wrap rounded-lg border border-beton-700 p-0.5">
+        {SEKMELER.map(([k, ad]) => (
+          <button key={k} onClick={() => setSekme(k)}
+            className={`rounded-md px-4 py-1.5 text-sm font-semibold transition ${
+              sekme === k ? "bg-emniyet-500 text-white-solid" : "text-beton-400 hover:text-beton-200"
+            }`}>
+            {ad}
+          </button>
+        ))}
+      </div>
+      {sekme === "karsilastirma"
+        ? <ProgramKarsilastirma key={current.id} projectId={current.id} />
+        : <ProgramView key={`${current.id}-${sekme}`} program={sekme} />}
+    </div>
+  );
+}
+
+function ProgramView({ program }: { program: Program }) {
+  const { current } = useProjects();
   const { can } = useAuth();
-  const canEdit = can("schedule.edit");
+  const [lock, setLock] = useState<{ locked_at: string; locked_by: string } | null>(null);
+  const [programMsg, setProgramMsg] = useState<string | null>(null);
+  const [programBusy, setProgramBusy] = useState(false);
+  const canEdit = can("schedule.edit") && !lock;
   const canFreeze = can("schedule.freeze_baseline");
 
   const [tab, setTab] = useState<"gantt" | "tablo" | "s-egrisi">("tablo");
@@ -91,11 +126,12 @@ export default function IsProgramiPage() {
     setLoading(true);
     try {
       const [s, d, b] = await Promise.all([
-        api<{ items: ScheduleItem[] }>(`/projects/${current.id}/schedule`, { projectId: current.id }),
+        api<{ items: ScheduleItem[]; lock: typeof lock }>(`/projects/${current.id}/schedule`, { projectId: current.id }),
         api<{ dependencies: Dependency[] }>(`/projects/${current.id}/schedule/dependencies`, { projectId: current.id }),
         api<{ baselines: Baseline[] }>(`/projects/${current.id}/schedule/baselines`, { projectId: current.id }),
       ]);
       setItems(s.items);
+      setLock(s.lock ?? null);
       setDeps(d.dependencies);
       setBaselines(b.baselines);
       const c = await api<{ columns: FileColumn[] }>(`/projects/${current.id}/schedule/columns`, { projectId: current.id });
@@ -130,6 +166,29 @@ export default function IsProgramiPage() {
     } finally {
       setFreezing(false);
     }
+  }
+
+  async function programIslemi(soru: string, path: string, method: "POST" | "DELETE", body?: unknown) {
+    if (!current?.id || !window.confirm(soru)) return;
+    setProgramBusy(true);
+    setProgramMsg(null);
+    try {
+      await api(`/projects/${current.id}/schedule/${path}`, { method, projectId: current.id, body });
+      await load();
+    } catch (e: any) {
+      setProgramMsg(e?.api?.message || "İşlem yapılamadı.");
+    } finally {
+      setProgramBusy(false);
+    }
+  }
+
+  function kopyala() {
+    const kaynak = program === "idari" ? "Uygulama programı" : "İdari program";
+    programIslemi(
+      items.length > 0
+        ? `${kaynak} bu sekmeye kopyalanacak ve buradaki ${items.length} kalem silinecek. Devam edilsin mi?`
+        : `${kaynak} bu sekmeye kopyalanacak. Devam edilsin mi?`,
+      `copy${items.length > 0 ? "?replace=true" : ""}`, "POST");
   }
 
   async function openSurveyPreview() {
@@ -177,9 +236,24 @@ export default function IsProgramiPage() {
 
   return (
     <div>
-      <div className="flex items-center gap-3 flex-wrap">
-        <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">İş Programı</h1>
+      <div className="mt-4 flex items-center gap-3 flex-wrap">
+        <p className="text-xs text-beton-400">
+          {program === "idari" ? "İdareye sunulan program." : "Sahada yürütülen program."}
+        </p>
         <div className="ml-auto flex items-center gap-2 flex-wrap">
+          {canEdit && (
+            <button onClick={kopyala} disabled={programBusy}
+              className="rounded-md border border-beton-700 text-beton-200 hover:bg-beton-800 disabled:opacity-60 px-3 py-1.5 text-xs font-semibold transition">
+              {program === "idari" ? "Uygulama programından kopyala" : "İdari programdan kopyala"}
+            </button>
+          )}
+          {program === "idari" && canFreeze && !lock && items.length > 0 && (
+            <button disabled={programBusy}
+              onClick={() => programIslemi("İdari program onaylanıp kilitlenecek; o anki hâli revizyon olarak saklanacak. Devam edilsin mi?", "lock", "POST", {})}
+              className="rounded-md bg-emniyet-500 hover:bg-emniyet-600 disabled:opacity-60 text-white-solid font-semibold px-3 py-1.5 text-xs transition">
+              Onayla ve Kilitle
+            </button>
+          )}
           <select
             value={selectedBaselineId}
             onChange={(e) => setSelectedBaselineId(e.target.value)}
@@ -243,6 +317,22 @@ export default function IsProgramiPage() {
         </div>
       </div>
       {surveyErr && <p className="mt-2 text-xs text-red-400">{surveyErr}</p>}
+      {programMsg && <p className="mt-2 text-xs text-red-400">{programMsg}</p>}
+      {lock && (
+        <div className="mt-3 flex items-center gap-3 flex-wrap rounded-lg border border-emniyet-500/40 bg-emniyet-500/10 px-3 py-2 text-sm text-beton-200">
+          <span>
+            🔒 Onaylandı ve kilitli: {new Date(lock.locked_at).toLocaleDateString("tr-TR")}
+            {lock.locked_by ? ` · ${lock.locked_by}` : ""}
+          </span>
+          {canFreeze && (
+            <button disabled={programBusy}
+              onClick={() => programIslemi("Revizyon için kilit açılacak. Onaylı hâl revizyon geçmişinde kalır. Devam edilsin mi?", "lock", "DELETE")}
+              className="ml-auto text-xs font-semibold underline hover:text-beton-100">
+              Revizyon için kilidi aç
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="mt-4 flex gap-1 border-b border-beton-800">
         {(["tablo", "gantt", "s-egrisi"] as const).map((t) => (

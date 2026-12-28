@@ -70,8 +70,8 @@ func scanItem(row pgx.Row, it *ItemDTO) error {
 func (h *Handler) ListItems(ctx context.Context, projectID uuid.UUID) ([]ItemDTO, error) {
 	rows, err := h.pool.Query(ctx, `
 		SELECT `+itemCols+`
-		FROM schedule_items WHERE project_id=$1 AND deleted_at IS NULL
-		ORDER BY wbs_code`, projectID)
+		FROM schedule_items WHERE project_id=$1 AND program_type=$2 AND deleted_at IS NULL
+		ORDER BY wbs_code`, projectID, programOf(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -154,17 +154,29 @@ func (h *Handler) CreateItem(ctx context.Context, projectID, actorID uuid.UUID, 
 		weight = *req.Weight
 	}
 
+	if parentID != nil {
+		var ok bool
+		if err := h.pool.QueryRow(ctx,
+			`SELECT EXISTS(SELECT 1 FROM schedule_items WHERE id=$1 AND project_id=$2 AND program_type=$3 AND deleted_at IS NULL)`,
+			parentID, projectID, programOf(ctx)).Scan(&ok); err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, ErrNotFound
+		}
+	}
+
 	var it ItemDTO
 	err := scanItem(h.pool.QueryRow(ctx, `
 		INSERT INTO schedule_items
 			(project_id, parent_id, wbs_code, name, sort_order, is_milestone,
 			 baseline_start, baseline_finish, actual_start, actual_finish,
-			 progress_source, manual_progress, weight)
-		VALUES ($1,$2,$3,$4,$5,$6,$7::date,$8::date,$9::date,$10::date,$11,$12,$13)
+			 progress_source, manual_progress, weight, program_type)
+		VALUES ($1,$2,$3,$4,$5,$6,$7::date,$8::date,$9::date,$10::date,$11,$12,$13,$14)
 		RETURNING `+itemCols,
 		projectID, parentID, strings.TrimSpace(req.WbsCode), strings.TrimSpace(req.Name),
 		req.SortOrder, req.IsMilestone, req.BaselineStart, req.BaselineFinish,
-		req.ActualStart, req.ActualFinish, progressSource, req.ManualProgress, weight,
+		req.ActualStart, req.ActualFinish, progressSource, req.ManualProgress, weight, programOf(ctx),
 	), &it)
 	if err != nil {
 		return nil, err

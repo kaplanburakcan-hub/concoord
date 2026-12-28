@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api } from "../../api/client";
+import { api } from "./programApi";
 import ReplaceNotice from "./ReplaceNotice";
 
 type Norm = { id: string; kategori: string; imalat: string; birim: string; adam_saat: number; source: string };

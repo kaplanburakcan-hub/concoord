@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { apiUpload } from "../../api/client";
+import { apiUpload } from "./programApi";
 import ReplaceNotice from "./ReplaceNotice";
 
 type Preview = {

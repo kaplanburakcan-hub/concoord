@@ -99,7 +99,7 @@ func plannedCashAt(dates []itemDates, at time.Time) float64 {
 func (h *Handler) loadItemDates(ctx context.Context, projectID uuid.UUID) ([]itemDates, error) {
 	rows, err := h.pool.Query(ctx, `
 		SELECT id, parent_id, weight::float8, baseline_start, baseline_finish
-		FROM schedule_items WHERE project_id=$1 AND deleted_at IS NULL`, projectID)
+		FROM schedule_items WHERE project_id=$1 AND program_type=$2 AND deleted_at IS NULL`, projectID, programOf(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +140,7 @@ func (h *Handler) loadItemAggregatesAsOf(ctx context.Context, projectID uuid.UUI
 			LEFT JOIN latest_cum lc ON lc.work_item_id = wi.id
 			WHERE sip.schedule_item_id = si.id
 		) agg ON true
-		WHERE si.project_id = $1 AND si.deleted_at IS NULL`, projectID, asOf)
+		WHERE si.project_id = $1 AND si.program_type = $3 AND si.deleted_at IS NULL`, projectID, asOf, programOf(ctx))
 	if err != nil {
 		return nil, err
 	}

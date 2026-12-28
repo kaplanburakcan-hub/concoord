@@ -73,7 +73,7 @@ func (h *Handler) loadEdges(ctx context.Context, projectID uuid.UUID) ([]Edge, e
 		SELECT sd.predecessor_id, sd.successor_id
 		FROM schedule_dependencies sd
 		JOIN schedule_items si ON si.id = sd.predecessor_id
-		WHERE si.project_id = $1`, projectID)
+		WHERE si.project_id = $1 AND si.program_type = $2`, projectID, programOf(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +97,7 @@ func (h *Handler) ListDependencies(ctx context.Context, projectID uuid.UUID) ([]
 		SELECT sd.predecessor_id, sd.successor_id, sd.dep_type, sd.lag_days, sd.link_kind
 		FROM schedule_dependencies sd
 		JOIN schedule_items si ON si.id = sd.predecessor_id
-		WHERE si.project_id = $1 AND si.deleted_at IS NULL`, projectID)
+		WHERE si.project_id = $1 AND si.program_type = $2 AND si.deleted_at IS NULL`, projectID, programOf(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +136,7 @@ func (h *Handler) CreateDependency(ctx context.Context, projectID, actorID uuid.
 
 	var predProject, succProject uuid.UUID
 	if err := h.pool.QueryRow(ctx,
-		`SELECT project_id FROM schedule_items WHERE id=$1 AND deleted_at IS NULL`, predID,
+		`SELECT project_id FROM schedule_items WHERE id=$1 AND program_type=$2 AND deleted_at IS NULL`, predID, programOf(ctx),
 	).Scan(&predProject); err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, ErrNotFound
@@ -144,7 +144,7 @@ func (h *Handler) CreateDependency(ctx context.Context, projectID, actorID uuid.
 		return nil, err
 	}
 	if err := h.pool.QueryRow(ctx,
-		`SELECT project_id FROM schedule_items WHERE id=$1 AND deleted_at IS NULL`, succID,
+		`SELECT project_id FROM schedule_items WHERE id=$1 AND program_type=$2 AND deleted_at IS NULL`, succID, programOf(ctx),
 	).Scan(&succProject); err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, ErrNotFound

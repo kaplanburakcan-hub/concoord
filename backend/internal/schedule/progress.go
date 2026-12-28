@@ -135,7 +135,7 @@ func (h *Handler) LoadItemAggregates(ctx context.Context, projectID uuid.UUID) (
 			LEFT JOIN latest_cum lc ON lc.work_item_id = wi.id
 			WHERE sip.schedule_item_id = si.id
 		) agg ON true
-		WHERE si.project_id = $1 AND si.deleted_at IS NULL`, projectID)
+		WHERE si.project_id = $1 AND si.program_type = $2 AND si.deleted_at IS NULL`, projectID, programOf(ctx))
 	if err != nil {
 		return nil, err
 	}

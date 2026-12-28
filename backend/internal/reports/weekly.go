@@ -602,7 +602,7 @@ func (h *Handler) addBoardData(ctx context.Context, pid uuid.UUID, sn *Snapshot)
 	if err := h.pool.QueryRow(ctx, `
 		SELECT count(*), count(*) FILTER (WHERE actual_finish IS NOT NULL AND actual_finish <= $3::date)
 		FROM schedule_items
-		WHERE project_id=$1 AND deleted_at IS NULL AND is_milestone = false
+		WHERE project_id=$1 AND program_type='uygulama' AND deleted_at IS NULL AND is_milestone = false
 		  AND baseline_finish BETWEEN $2::date AND $3::date`,
 		pid, sn.PeriodStart, sn.PeriodEnd).Scan(&ppc.Planned, &ppc.Completed); err == nil && ppc.Planned > 0 {
 		sn.PPC = &ppc
@@ -615,7 +615,7 @@ func (h *Handler) addBoardData(ctx context.Context, pid uuid.UUID, sn *Snapshot)
 		SELECT name, to_char(COALESCE(baseline_start, baseline_finish),'YYYY-MM-DD'),
 		       to_char(baseline_finish,'YYYY-MM-DD')
 		FROM schedule_items
-		WHERE project_id=$1 AND deleted_at IS NULL AND is_milestone = false
+		WHERE project_id=$1 AND program_type='uygulama' AND deleted_at IS NULL AND is_milestone = false
 		  AND baseline_finish IS NOT NULL AND actual_finish IS NULL
 		  AND COALESCE(baseline_start, baseline_finish) <= $3::date
 		  AND baseline_finish >= $2::date

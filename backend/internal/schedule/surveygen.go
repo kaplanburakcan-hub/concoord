@@ -131,7 +131,7 @@ func (h *Handler) loadSurveyItems(ctx context.Context, projectID uuid.UUID) ([]S
 func (h *Handler) scheduleItemCount(ctx context.Context, projectID uuid.UUID) (int, error) {
 	var n int
 	err := h.pool.QueryRow(ctx,
-		`SELECT count(*) FROM schedule_items WHERE project_id=$1 AND deleted_at IS NULL`, projectID,
+		`SELECT count(*) FROM schedule_items WHERE project_id=$1 AND program_type=$2 AND deleted_at IS NULL`, projectID, programOf(ctx),
 	).Scan(&n)
 	return n, err
 }
@@ -187,9 +187,9 @@ func (h *Handler) GenerateFromSurvey(ctx context.Context, projectID, actorID uui
 		wbsCode := strconv.Itoa(catIdx + 1)
 		var catID uuid.UUID
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO schedule_items (project_id, parent_id, wbs_code, name, weight, progress_source)
-			VALUES ($1, NULL, $2, $3, $4, 'manual')
-			RETURNING id`, projectID, wbsCode, cat.Name, cat.Weight,
+			INSERT INTO schedule_items (project_id, parent_id, wbs_code, name, weight, progress_source, program_type)
+			VALUES ($1, NULL, $2, $3, $4, 'manual', $5)
+			RETURNING id`, projectID, wbsCode, cat.Name, cat.Weight, programOf(ctx),
 		).Scan(&catID); err != nil {
 			return nil, err
 		}
@@ -203,9 +203,9 @@ func (h *Handler) GenerateFromSurvey(ctx context.Context, projectID, actorID uui
 			}
 			var childID uuid.UUID
 			if err := tx.QueryRow(ctx, `
-				INSERT INTO schedule_items (project_id, parent_id, wbs_code, name, weight, progress_source)
-				VALUES ($1, $2, $3, $4, $5, $6)
-				RETURNING id`, projectID, catID, childWbs, it.Name, it.Weight, progressSource,
+				INSERT INTO schedule_items (project_id, parent_id, wbs_code, name, weight, progress_source, program_type)
+				VALUES ($1, $2, $3, $4, $5, $6, $7)
+				RETURNING id`, projectID, catID, childWbs, it.Name, it.Weight, progressSource, programOf(ctx),
 			).Scan(&childID); err != nil {
 				return nil, err
 			}

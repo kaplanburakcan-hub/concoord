@@ -15,7 +15,7 @@ import (
 // Dondurulmuş revizyonlar (baseline snapshot) etkilenmez.
 func clearSchedule(ctx context.Context, tx pgx.Tx, projectID uuid.UUID) (int64, error) {
 	tag, err := tx.Exec(ctx,
-		`UPDATE schedule_items SET deleted_at=now() WHERE project_id=$1 AND deleted_at IS NULL`, projectID)
+		`UPDATE schedule_items SET deleted_at=now() WHERE project_id=$1 AND program_type=$2 AND deleted_at IS NULL`, projectID, programOf(ctx))
 	if err != nil {
 		return 0, err
 	}
@@ -40,7 +40,7 @@ func (h *Handler) DeleteSchedule(ctx context.Context, projectID, actorID uuid.UU
 	m := audit.MetaFrom(ctx)
 	if err := h.rec.RecordTx(ctx, tx, audit.Entry{
 		ActorID: actorID.String(), Entity: "schedule_items", EntityID: projectID.String(), Action: audit.ActionDelete,
-		After: map[string]any{"toplu_silme": true, "kalem_sayisi": n},
+		After: map[string]any{"toplu_silme": true, "kalem_sayisi": n, "program": programOf(ctx)},
 		IP:    m.IP, ReqID: m.ReqID,
 	}); err != nil {
 		return 0, err

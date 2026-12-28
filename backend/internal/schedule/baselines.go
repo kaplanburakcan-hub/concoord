@@ -73,10 +73,10 @@ func (h *Handler) FreezeBaseline(ctx context.Context, projectID, actorID uuid.UU
 
 	var b BaselineDTO
 	if err := h.pool.QueryRow(ctx, `
-		INSERT INTO schedule_baselines (project_id, revision_no, frozen_by, note, snapshot)
-		VALUES ($1, COALESCE((SELECT max(revision_no)+1 FROM schedule_baselines WHERE project_id=$1), 1), $2, $3, $4)
-		RETURNING id, project_id, revision_no, to_char(frozen_at,'YYYY-MM-DD"T"HH24:MI:SSOF'), frozen_by, note`,
-		projectID, actorID, note, snapJSON,
+		INSERT INTO schedule_baselines (project_id, revision_no, frozen_by, note, snapshot, program_type)
+		VALUES ($1, COALESCE((SELECT max(revision_no)+1 FROM schedule_baselines WHERE project_id=$1 AND program_type=$5), 1), $2, $3, $4, $5)
+		RETURNING id, project_id, revision_no, to_char(frozen_at,'YYYY-MM-DD"T"HH24:MI:SSTZH:TZM'), frozen_by, note`,
+		projectID, actorID, note, snapJSON, programOf(ctx),
 	).Scan(&b.ID, &b.ProjectID, &b.RevisionNo, &b.FrozenAt, &b.FrozenBy, &b.Note); err != nil {
 		return nil, err
 	}
@@ -91,8 +91,8 @@ func (h *Handler) FreezeBaseline(ctx context.Context, projectID, actorID uuid.UU
 
 func (h *Handler) ListBaselines(ctx context.Context, projectID uuid.UUID) ([]BaselineDTO, error) {
 	rows, err := h.pool.Query(ctx, `
-		SELECT id, project_id, revision_no, to_char(frozen_at,'YYYY-MM-DD"T"HH24:MI:SSOF'), frozen_by, note
-		FROM schedule_baselines WHERE project_id=$1 ORDER BY revision_no DESC`, projectID)
+		SELECT id, project_id, revision_no, to_char(frozen_at,'YYYY-MM-DD"T"HH24:MI:SSTZH:TZM'), frozen_by, note
+		FROM schedule_baselines WHERE project_id=$1 AND program_type=$2 ORDER BY revision_no DESC`, projectID, programOf(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +111,7 @@ func (h *Handler) ListBaselines(ctx context.Context, projectID uuid.UUID) ([]Bas
 func (h *Handler) GetBaseline(ctx context.Context, baselineID uuid.UUID) (*BaselineDetailDTO, error) {
 	var d BaselineDetailDTO
 	if err := h.pool.QueryRow(ctx, `
-		SELECT id, project_id, revision_no, to_char(frozen_at,'YYYY-MM-DD"T"HH24:MI:SSOF'), frozen_by, note, snapshot
+		SELECT id, project_id, revision_no, to_char(frozen_at,'YYYY-MM-DD"T"HH24:MI:SSTZH:TZM'), frozen_by, note, snapshot
 		FROM schedule_baselines WHERE id=$1`, baselineID,
 	).Scan(&d.ID, &d.ProjectID, &d.RevisionNo, &d.FrozenAt, &d.FrozenBy, &d.Note, &d.Snapshot); err != nil {
 		if err == pgx.ErrNoRows {

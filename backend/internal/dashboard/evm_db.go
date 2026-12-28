@@ -401,7 +401,7 @@ func baselinePlanPct(ctx context.Context, pool *pgxpool.Pool, pid uuid.UUID, mon
 	var snap []byte
 	err = pool.QueryRow(ctx, `
 		SELECT revision_no, snapshot FROM schedule_baselines
-		WHERE project_id=$1 ORDER BY revision_no DESC LIMIT 1`, pid).Scan(&rev, &snap)
+		WHERE project_id=$1 AND program_type='uygulama' ORDER BY revision_no DESC LIMIT 1`, pid).Scan(&rev, &snap)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, "", false, nil
 	}
