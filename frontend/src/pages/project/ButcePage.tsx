@@ -5,7 +5,8 @@ import { useAuth } from "../../auth/AuthContext";
 import { useProjects } from "../../projects/ProjectContext";
 import MoneyInput from "../../components/MoneyInput";
 import OranInput from "../../components/OranInput";
-import EndirekttenAl from "./EndirekttenAl";
+import EndirekttenAl, { endirektTutarlari } from "./EndirekttenAl";
+import ButceTaslaklari, { type Taslak, type TaslakVerisi } from "./ButceTaslaklari";
 import { amountToInput, trToNumber } from "../../lib/money";
 
 type Line = {
@@ -124,6 +125,12 @@ export default function ButcePage() {
   const [busy, setBusy] = useState(false);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [ekle, setEkle] = useState<EkleForm | null>(null);
+  const [taslaklar, setTaslaklar] = useState<TaslakVerisi<Line> | null>(null);
+  const [acik, setAcik] = useState<Taslak<Line> | null>(null);
+  const [taslakAdi, setTaslakAdi] = useState("");
+  const [bilgi, setBilgi] = useState<string | null>(null);
+  // Son yüklenen/kaydedilen hâl; kaydedilmemiş değişiklik uyarısı için.
+  const [temiz, setTemiz] = useState("");
 
   function fillFrom(d: Current) {
     const a: Record<string, string> = {};
@@ -153,6 +160,11 @@ export default function ButcePage() {
       setGecmis(g.revisions);
       setReason("");
       setEkle(null);
+      setAcik(null);
+      setTaslakAdi("");
+      setBilgi(null);
+      setTemiz("");
+      setTaslaklar(can("budget.view") ? await api<TaslakVerisi<Line>>(`/projects/${pid}/budget/drafts`) : null);
     } catch (e) {
       setLoadErr(e instanceof RequestError ? e.message : "Bütçe yüklenemedi.");
     }
@@ -231,35 +243,113 @@ export default function ButcePage() {
     setErr(null);
   }
 
+  // Düzenlenen bütçenin sunucuya gönderilen hâli.
+  function satirGovdesi() {
+    return draft.map((l) => {
+      const altli = draft.some((c) => c.parent_code === l.line_code);
+      return {
+        group_code: l.group_code,
+        line_code: l.line_code,
+        parent_code: l.parent_code || "",
+        name: names[l.line_code] ?? l.name,
+        kind: l.kind,
+        rate_pct: l.kind === "percent" ? oran(rates[l.line_code]) : null,
+        amount: l.kind === "amount" && !altli ? trToNumber(amounts[l.line_code] ?? "") || 0 : 0,
+        note: notes[l.line_code] ?? "",
+      };
+    });
+  }
+
+  const hataMetni = (e: unknown, varsayilan: string) =>
+    e instanceof RequestError && e.api?.details
+      ? Object.entries(e.api.details as Record<string, string>).map(([k, v]) => `${k}: ${v}`).join(", ")
+      : varsayilan;
+
   async function kaydet() {
     if (!pid || !data) return;
     setErr(null);
     setBusy(true);
     try {
-      const body = {
-        reason,
-        lines: draft.map((l) => {
-          const altli = draft.some((c) => c.parent_code === l.line_code);
-          return {
-            group_code: l.group_code,
-            line_code: l.line_code,
-            parent_code: l.parent_code || "",
-            name: names[l.line_code] ?? l.name,
-            kind: l.kind,
-            rate_pct: l.kind === "percent" ? oran(rates[l.line_code]) : null,
-            amount: l.kind === "amount" && !altli ? trToNumber(amounts[l.line_code] ?? "") || 0 : 0,
-            note: notes[l.line_code] ?? "",
-          };
-        }),
-      };
-      await api(`/projects/${pid}/budget/revisions`, { method: "POST", body });
+      // İlk onayda gerekçe alanı yoktur; hangi taslaktan geldiği yazılır.
+      const gerekce = reason || (acik ? `${acik.name} onaylandı` : "");
+      await api(`/projects/${pid}/budget/revisions`, { method: "POST", body: { reason: gerekce, lines: satirGovdesi() } });
       await load();
     } catch (e) {
-      setErr(e instanceof RequestError && e.api?.details
-        ? Object.entries(e.api.details as Record<string, string>).map(([k, v]) => `${k}: ${v}`).join(", ")
-        : "Bütçe kaydedilemedi.");
+      setErr(hataMetni(e, "Bütçe kaydedilemedi."));
     } finally {
       setBusy(false);
+    }
+  }
+
+  const degisti = () => temiz !== "" && JSON.stringify(satirGovdesi()) !== temiz;
+  const vazgecilsin = () => !degisti() || window.confirm("Kaydedilmemiş değişiklikler kaybolacak. Devam edilsin mi?");
+  const taslaklariYenile = async () => setTaslaklar(await api<TaslakVerisi<Line>>(`/projects/${pid}/budget/drafts`));
+
+  function taslagiAc(t: Taslak<Line>) {
+    if (!data || !vazgecilsin()) return;
+    fillFrom({ ...data, lines: t.lines });
+    setAcik(t);
+    setTaslakAdi(t.name);
+    setReason(`${t.name} onaylandı`);
+    setTemiz("");
+    setEkle(null);
+    setErr(null);
+    setBilgi(`${t.name} düzenleniyor.`);
+  }
+
+  // Yeni taslak onaylı bütçeden (yoksa şablondan) başlar, endirektler sayfadan gelir.
+  async function yeniTaslak() {
+    if (!pid || !data || !vazgecilsin()) return;
+    setErr(null);
+    fillFrom(data);
+    setAcik(null);
+    setTaslakAdi("");
+    setReason("");
+    setTemiz("");
+    setEkle(null);
+    try {
+      const a = await endirektTutarlari(pid, data.lines);
+      setAmounts((x) => ({ ...x, ...Object.fromEntries(Object.entries(a.tutarlar).map(([k, v]) => [k, amountToInput(v)])) }));
+      setBilgi(`Yeni taslak hazırlanıyor. ${a.mesaj}`);
+    } catch {
+      setBilgi("Yeni taslak hazırlanıyor. Endirekt giderler okunamadı.");
+    }
+  }
+
+  async function taslakKaydet(yeni: boolean) {
+    if (!pid) return;
+    setErr(null);
+    setBusy(true);
+    try {
+      const lines = satirGovdesi();
+      // Yeni kopyada açık taslağın adı tekrar edilmez; boş adı sunucu numaralandırır.
+      const ad = yeni && acik && taslakAdi === acik.name ? "" : taslakAdi;
+      const r = await api<{ id: string; name: string }>(`/projects/${pid}/budget/drafts`, {
+        method: "POST", body: { id: yeni ? "" : acik?.id ?? "", name: ad, lines },
+      });
+      const v = await api<TaslakVerisi<Line>>(`/projects/${pid}/budget/drafts`);
+      setTaslaklar(v);
+      setAcik(v.drafts.find((t) => t.id === r.id) ?? null);
+      setTaslakAdi(r.name);
+      setReason(`${r.name} onaylandı`);
+      setTemiz(JSON.stringify(lines));
+      setBilgi(`${r.name} kaydedildi.`);
+    } catch (e) {
+      setErr(hataMetni(e, "Taslak kaydedilemedi."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function taslakSil(t: Taslak<Line>) {
+    if (!pid || !window.confirm(`"${t.name}" silinsin mi?`)) return;
+    setErr(null);
+    try {
+      await api(`/projects/${pid}/budget/drafts/${t.id}`, { method: "DELETE" });
+      if (acik?.id === t.id) { setAcik(null); setTaslakAdi(""); setReason(""); setBilgi(null); }
+      await taslaklariYenile();
+    } catch (e) {
+      setErr(hataMetni(e, "Taslak silinemedi."));
     }
   }
 
@@ -371,6 +461,12 @@ export default function ButcePage() {
         </div>
       </div>
 
+      {taslaklar && (
+        <ButceTaslaklari veri={taslaklar} onayli={revizyonVar ? data.summary : null} acikId={acik?.id ?? null}
+          duzenler={can("budget.edit")} onAc={taslagiAc} onSil={taslakSil} onYeni={yeniTaslak} />
+      )}
+      {bilgi && <p className="text-sm text-beton-300">{bilgi}</p>}
+
       {GRUPLAR.map(([kod, baslik]) => {
         const ustSatirlar = draft.filter((l) => l.group_code === kod && !l.parent_code);
         return (
@@ -416,6 +512,22 @@ export default function ButcePage() {
           {can("budget.view") && (
             <EndirekttenAl projectId={current.id} satirlar={draft}
               onAl={(t) => setAmounts((a) => ({ ...a, ...Object.fromEntries(Object.entries(t).map(([k, v]) => [k, amountToInput(v)])) }))} />
+          )}
+          {can("budget.edit") && (
+            <div className="flex flex-wrap items-center gap-2">
+              <input className={inputCls.replace("text-right", "text-left").replace("w-full", "w-64")} aria-label="Taslak adı"
+                placeholder="Taslak adı (boşsa numaralanır)" value={taslakAdi} onChange={(e) => setTaslakAdi(e.target.value)} />
+              <button type="button" disabled={busy} onClick={() => taslakKaydet(!acik)}
+                className="rounded-md border border-beton-700 px-4 py-2 text-sm text-beton-200 disabled:opacity-50">
+                {acik ? "Taslağı güncelle" : "Taslak olarak kaydet"}
+              </button>
+              {acik && (
+                <button type="button" disabled={busy} onClick={() => taslakKaydet(true)}
+                  className="rounded-md border border-beton-700 px-4 py-2 text-sm text-beton-200 disabled:opacity-50">
+                  Yeni taslak olarak kaydet
+                </button>
+              )}
+            </div>
           )}
           <button type="button" disabled={busy} onClick={kaydet}
             className="rounded-md bg-emniyet-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">

@@ -310,6 +310,10 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			pr.With(mw.RequirePermission("projects.view")).Get("/projects/{projectID}/budget", budgetH.Get)
 			pr.With(mw.RequirePermission("projects.view")).Get("/projects/{projectID}/budget/revisions", budgetH.Revisions)
 			pr.With(mw.RequirePermission("projects.edit")).Post("/projects/{projectID}/budget/revisions", budgetH.Save)
+			// Taslaklar beklenen kârı da gösterdiğinden bütçe izinleriyle (müşteri göremez).
+			pr.With(mw.RequirePermission("budget.view")).Get("/projects/{projectID}/budget/drafts", budgetH.Drafts)
+			pr.With(mw.RequirePermission("budget.edit")).Post("/projects/{projectID}/budget/drafts", budgetH.SaveDraft)
+			pr.With(mw.RequirePermission("budget.edit")).Delete("/projects/{projectID}/budget/drafts/{id}", budgetH.DeleteDraft)
 
 			// Milestone'lar (görüntüleme: projects.view; değişiklik: projects.edit)
 			pr.With(mw.RequirePermission("projects.view")).Get("/projects/{projectID}/milestones", projectH.ListMilestones)
