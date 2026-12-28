@@ -23,6 +23,8 @@ export function hataMetni(e: unknown): string {
   return d.length ? d.join("; ") : e instanceof Error ? e.message : "İşlem başarısız.";
 }
 const toplam = (ks: Kalem[], alan: "planlanan" | "gerceklesen") => ks.reduce((s, k) => s + Math.round(k[alan] * 100), 0) / 100;
+// Proje personeli (bütçe B2): birim fiyat aylık brüt maaştır.
+const PERSONEL_BUTCE_KODU = "B2";
 const metin = (v: number | null) => (v == null ? "" : String(v).replace(".", ","));
 const sayi = (s: string) => (s.trim() === "" ? null : trToNumber(s));
 
@@ -89,7 +91,7 @@ export default function EndirektPage() {
   );
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-4 xl:p-6">
+    <div className="space-y-4 p-4 xl:p-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">Endirekt Giderler</h1>
@@ -131,25 +133,27 @@ export default function EndirektPage() {
               <span className="flex-1 text-sm font-semibold text-beton-200">{ac ? "▾" : "▸"} {c.ad}
                 <span className="ml-2 text-xs font-normal text-beton-500">{tum.length} kalem · bütçe {c.butce_kodu}</span>
               </span>
-              <span className="text-xs text-beton-400">Planlanan <b className="tabular-nums text-beton-100">{para(p)}</b></span>
-              <span className="text-xs text-beton-400">Gerçekleşen <b className={`tabular-nums ${g > p ? "text-red-500" : "text-beton-100"}`}>{para(g)}</b></span>
+              <span className="text-xs text-beton-400">Planlanan <b className="tabular-nums text-beton-100">{para(p)} TL</b></span>
+              <span className="text-xs text-beton-400">Gerçekleşen <b className={`tabular-nums ${g > p ? "text-red-500" : "text-beton-100"}`}>{para(g)} TL</b></span>
             </button>
             {ac && (
               <div className="overflow-x-auto border-t border-beton-800">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="text-left text-xs uppercase tracking-wide text-beton-500">
-                      {["Kalem", "Miktar", "Süre (ay)", "Birim fiyat", "Planlanan", "Gerçekleşen", ""].map((b, i) => (
-                        <th key={i} className="px-1 py-2 font-medium first:pl-3">{b}</th>
+                    <tr className="text-xs uppercase tracking-wide text-beton-500 whitespace-nowrap">
+                      {["Kalem", "Birim", "Miktar", "Süre (ay)",
+                        c.butce_kodu === PERSONEL_BUTCE_KODU ? "Brüt maaş (TL/ay)" : "Birim fiyat (TL)",
+                        "Planlanan (TL)", "Gerçekleşen (TL)", ""].map((b, i) => (
+                        <th key={i} className={`px-2 py-2 font-medium ${i < 2 ? "text-left" : "text-right"}`}>{b}</th>
                       ))}
                     </tr>
                   </thead>
                   {bolumler.map((b) => (
                     <tbody key={b}>
-                      {b && <tr><td colSpan={7} className="bg-beton-950/40 px-4 py-1 text-xs font-semibold text-beton-400">{b}</td></tr>}
+                      {b && <tr><td colSpan={8} className="bg-beton-950/40 px-4 py-1 text-xs font-semibold text-beton-400">{b}</td></tr>}
                       {gorunen.filter((k) => k.bolum === b).map((k) => (
                         <KalemSatiri key={`${k.id}:${k.miktar}:${k.sure}:${k.birim_fiyat}:${k.ad}`} k={k} pid={pid} duzenler={duzenler}
-                          istek={istek} yukle={yukle} />
+                          istek={istek} yukle={yukle} fiyatAdi={c.butce_kodu === PERSONEL_BUTCE_KODU ? "brüt maaş" : "birim fiyat"} />
                       ))}
                     </tbody>
                   ))}
@@ -169,8 +173,8 @@ export default function EndirektPage() {
 
 type Istek = (yol: string, method: "POST" | "DELETE", body?: unknown) => Promise<boolean>;
 
-function KalemSatiri({ k, pid, duzenler, istek, yukle }: {
-  k: Kalem; pid: string; duzenler: boolean; istek: Istek; yukle: () => Promise<void>;
+function KalemSatiri({ k, pid, duzenler, istek, yukle, fiyatAdi }: {
+  k: Kalem; pid: string; duzenler: boolean; istek: Istek; yukle: () => Promise<void>; fiyatAdi: string;
 }) {
   const [ad, setAd] = useState(k.ad);
   const [miktar, setMiktar] = useState(metin(k.miktar));
@@ -188,14 +192,14 @@ function KalemSatiri({ k, pid, duzenler, istek, yukle }: {
   }
 
   const sayiKutusu = (v: string, set: (s: string) => void, etiket: string) => (
-    <input className={inp + " w-14 text-right"} inputMode="decimal" aria-label={`${k.ad} ${etiket}`} value={v} disabled={!duzenler}
+    <input className={inp + " w-16 text-right"} inputMode="decimal" aria-label={`${k.ad} ${etiket}`} value={v} disabled={!duzenler}
       onChange={(e) => set(e.target.value.replace(/[^\d,]/g, ""))} />
   );
 
   return (
     <>
       <tr className="border-t border-beton-800" onBlur={kaydet}>
-        <td className="w-full py-1 pl-3 pr-1">
+        <td className="w-full min-w-[220px] py-1 px-3">
           {adDuzenle ? (
             <input className={inp + " w-full min-w-[150px]"} aria-label="Kalem adı" autoFocus value={ad}
               onChange={(e) => setAd(e.target.value)} />
@@ -204,13 +208,18 @@ function KalemSatiri({ k, pid, duzenler, istek, yukle }: {
           ) : (
             <span className="text-beton-200">{k.ad}</span>
           )}
-          <div className="text-xs text-beton-500">{k.birim}</div>
         </td>
-        <td className="px-1">{sayiKutusu(miktar, setMiktar, "miktar")}</td>
-        <td className="px-1">{sayiKutusu(sure, setSure, "süre")}</td>
-        <td className="px-1"><MoneyInput className={inp + " w-24 text-right"} testId={`fiyat-${k.id}`} value={fiyat} disabled={!duzenler} onChange={setFiyat} /></td>
-        <td className="px-1 text-right tabular-nums text-beton-100">{para(k.planlanan)}</td>
-        <td className="px-1 text-right tabular-nums text-beton-300">{para(k.gerceklesen)}</td>
+        <td className="whitespace-nowrap px-3 text-left text-beton-400">{k.birim}</td>
+        <td className="px-2 text-right">{sayiKutusu(miktar, setMiktar, "miktar")}</td>
+        <td className="px-2 text-right">{sayiKutusu(sure, setSure, "süre")}</td>
+        <td className="px-3">
+          <div className="flex items-center justify-end gap-1.5" aria-label={fiyatAdi}>
+            <MoneyInput className={inp + " w-28 text-right"} testId={`fiyat-${k.id}`} value={fiyat} disabled={!duzenler} onChange={setFiyat} />
+            <span className="text-xs text-beton-500">TL</span>
+          </div>
+        </td>
+        <td className="whitespace-nowrap px-3 text-right tabular-nums text-beton-100">{para(k.planlanan)} TL</td>
+        <td className="whitespace-nowrap px-3 text-right tabular-nums text-beton-300">{para(k.gerceklesen)} TL</td>
         <td className="whitespace-nowrap py-1 pl-1 pr-3 text-right text-xs leading-5">
           <button type="button" onClick={() => setGiderAcik(!giderAcik)} className="text-emniyet-400 hover:underline">
             {duzenler ? "Gider" : "Giderler"}
@@ -223,7 +232,7 @@ function KalemSatiri({ k, pid, duzenler, istek, yukle }: {
       </tr>
       {giderAcik && (
         <tr>
-          <td colSpan={7} className="bg-beton-950/40 px-4 py-3">
+          <td colSpan={8} className="bg-beton-950/40 px-4 py-3">
             <EndirektGiderler projectId={pid} kalemId={k.id} duzenler={duzenler} onDegisti={yukle} />
           </td>
         </tr>
