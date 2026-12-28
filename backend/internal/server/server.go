@@ -895,12 +895,12 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			pr.With(mw.RequirePermission("schedule.edit"), scheduleH.RequireUnlocked).Post("/projects/{projectID}/schedule/copy", scheduleH.CopyHTTP)
 
 			pr.With(mw.RequirePermission("schedule.view")).Get("/projects/{projectID}/schedule/survey-preview", scheduleH.SurveyPreviewHTTP)
-			pr.With(mw.RequirePermission("schedule.edit"), scheduleH.RequireUnlocked).Post("/projects/{projectID}/schedule/generate-from-survey", scheduleH.GenerateFromSurveyHTTP)
+			pr.With(mw.RequirePermission("schedule.edit"), scheduleH.RequireUnlocked, scheduleH.UygulamaOnly).Post("/projects/{projectID}/schedule/generate-from-survey", scheduleH.GenerateFromSurveyHTTP)
 			pr.With(mw.RequirePermission("schedule.edit")).Post("/projects/{projectID}/schedule/file/preview", scheduleH.FilePreviewHTTP)
 			pr.With(mw.RequirePermission("schedule.edit"), scheduleH.RequireUnlocked).Post("/projects/{projectID}/schedule/file/apply", scheduleH.FileApplyHTTP)
 			pr.With(mw.RequirePermission("schedule.view")).Get("/projects/{projectID}/schedule/columns", scheduleH.ColumnsHTTP)
 			pr.With(mw.RequirePermission("schedule.view")).Post("/projects/{projectID}/schedule/estimate", scheduleH.EstimateHTTP)
-			pr.With(mw.RequirePermission("schedule.edit"), scheduleH.RequireUnlocked).Post("/projects/{projectID}/schedule/estimate/apply", scheduleH.EstimateApplyHTTP)
+			pr.With(mw.RequirePermission("schedule.edit"), scheduleH.RequireUnlocked, scheduleH.UygulamaOnly).Post("/projects/{projectID}/schedule/estimate/apply", scheduleH.EstimateApplyHTTP)
 		})
 
 		api.NotFound(func(w http.ResponseWriter, req *http.Request) {

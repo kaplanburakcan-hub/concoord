@@ -118,6 +118,19 @@ func (h *Handler) RequireUnlocked(next http.Handler) http.Handler {
 	})
 }
 
+// UygulamaOnly — otomatik oluşturma (keşiften, süreli öngörü) idari programda
+// yoktur; idari program dosyadan yüklenir ya da elle düzenlenir.
+func (h *Handler) UygulamaOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if programOf(r.Context()) == ProgramIdari {
+			httpx.Error(w, r, http.StatusUnprocessableEntity, httpx.CodeValidation,
+				"İdari programda otomatik oluşturma yoktur; dosyadan yükleyin ya da elle düzenleyin.", nil)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func isLockedErr(err error) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && pg.Code == "IPK01"

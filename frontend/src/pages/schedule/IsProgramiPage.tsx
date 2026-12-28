@@ -278,7 +278,7 @@ function ProgramView({ program }: { program: Program }) {
               {freezing ? "Dondruluyor…" : "Revizyonu Dondur"}
             </button>
           )}
-          {canEdit && (
+          {canEdit && program === "uygulama" && (
             <button
               onClick={openSurveyPreview}
               className="rounded-md border border-emniyet-500/50 text-emniyet-400 hover:bg-emniyet-500/10 px-3 py-1.5 text-xs font-semibold transition"
@@ -286,7 +286,7 @@ function ProgramView({ program }: { program: Program }) {
               Keşiften Otomatik Oluştur
             </button>
           )}
-          {canEdit && (
+          {canEdit && program === "uygulama" && (
             <button
               onClick={() => setEstimateOpen(true)}
               className="rounded-md border border-emniyet-500/50 text-emniyet-400 hover:bg-emniyet-500/10 px-3 py-1.5 text-xs font-semibold transition"
