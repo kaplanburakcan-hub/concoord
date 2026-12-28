@@ -104,6 +104,7 @@ var AllPermissions = []PermissionDef{
 	{"schedule", "edit", "İş programı kalemlerini, poz bağlantılarını ve bağımlılıkları düzenle"},
 	{"schedule", "freeze_baseline", "İş programı revizyonunu (baseline) dondur"},
 
+	{"budget", "view_summary", "Proje Bütçesi sayfasını ve revizyonlarını gör"},
 	{"ohs", "view", "İSG kayıtlarını görüntüle"},
 	{"ohs", "view_personnel", "Personelin İSG durumunu (eksik belge, muayene sonucu) gör"},
 	{"ohs", "perform_inspection", "İSG denetimi yap"},
@@ -139,7 +140,7 @@ var Roles = []RoleDef{
 // zaman bunun üzerine (DENY/GRANT) yazılabilir.
 var roleDefaults = map[string][]string{
 	"ProjectManager": {
-		"projects.view", "projects.create", "projects.edit", "projects.manage_members",
+		"projects.view", "budget.view_summary", "projects.create", "projects.edit", "projects.manage_members",
 		"contracts.view", "contracts.upload", "contracts.delete",
 		"progress_payments.view", "progress_payments.create_draft", "progress_payments.edit_draft",
 		"progress_payments.submit", "progress_payments.approve", "progress_payments.finalize",
@@ -162,7 +163,7 @@ var roleDefaults = map[string][]string{
 		"admin.view_audit_log",
 	},
 	"SiteManager": {
-		"projects.view",
+		"projects.view", "budget.view_summary",
 		"risks.view", "changes.view", "changes.create", "calendar.subscribe",
 		"decisions.view", "decisions.record", "ncr.view", "ncr.manage", "claims.view", "claims.create",
 		"budget.view",
@@ -183,7 +184,7 @@ var roleDefaults = map[string][]string{
 		"admin.view_audit_log",
 	},
 	"SiteEngineer": {
-		"projects.view",
+		"projects.view", "budget.view_summary",
 		"risks.view", "changes.view", "decisions.view", "ncr.view", "claims.view",
 		"contracts.view",
 		"progress_payments.view", "progress_payments.approve",
@@ -201,7 +202,7 @@ var roleDefaults = map[string][]string{
 		// Aynı ilke: attendance.view_location/adjust/approve de VARSAYILAN DEĞİL.
 	},
 	"SubcontractorRep": {
-		"projects.view", "ncr.view", "ohs.view", "ohs.view_personnel",
+		"projects.view", "budget.view_summary", "ncr.view", "ohs.view", "ohs.view_personnel",
 		"contracts.view",
 		"progress_payments.view", "progress_payments.create_draft", "progress_payments.edit_draft",
 		"progress_payments.submit", "progress_payments.view_financials",
@@ -232,7 +233,7 @@ var roleDefaults = map[string][]string{
 		"ohs.view",
 	},
 	"ProcurementOfficer": {
-		"projects.view",
+		"projects.view", "budget.view_summary",
 		"contracts.view",
 		"material_approvals.view",
 		"documents.view", "documents.upload", "documents.download",
@@ -244,10 +245,10 @@ var roleDefaults = map[string][]string{
 	},
 	// Müşavir: yalnız okuma. Yazma izinleri verilmez (E14, ilk adım).
 	"Consultant": {
-		"projects.view", "schedule.view", "risks.view", "ncr.view", "decisions.view",
+		"projects.view", "budget.view_summary", "schedule.view", "risks.view", "ncr.view", "decisions.view",
 	},
 	"OHSExpert": {
-		"projects.view",
+		"projects.view", "budget.view_summary",
 		"material_approvals.view",
 		"documents.view", "documents.upload", "documents.download",
 		"correspondence.view",
