@@ -56,7 +56,7 @@ const GROUPS: NavGroup[] = [
     title: "Genel",
     items: [
       { to: "/", label: "Panel", icon: I.panel },
-      { to: "/projects", label: "Projeler", perm: "projects.view", icon: I.proje },
+      { to: "/projects", label: "Projeler", perm: "projects.view", icon: I.proje, end: true },
       { to: "/portfoy", label: "Portföy EVM", perm: "projects.view", icon: I.portfoy },
     ],
   },
@@ -187,7 +187,12 @@ function loadCollapsed(): Record<string, boolean> {
   }
 }
 
-function groupHasActiveRoute(group: NavGroup, pathname: string): boolean {
+// "Proje Bilgileri" menüsü /projects/:id ekranına yönlendirir; menüde o satır
+// ve grubu seçili görünsün diye bu yol /proje/bilgi sayılır.
+const menuYolu = (pathname: string) => (pathname.startsWith("/projects/") ? "/proje/bilgi" : pathname);
+
+function groupHasActiveRoute(group: NavGroup, yol: string): boolean {
+  const pathname = menuYolu(yol);
   return group.items.some((it) => {
     if (it.to === "/" && pathname === "/") return true;
     if (it.to !== "/" && pathname.startsWith(it.to)) return true;
@@ -416,6 +421,7 @@ function SideLink({ item }: { item: NavDef }) {
     !!item.children &&
     (pathname === item.to || pathname.startsWith(item.to.replace(/\/$/, "") + "/")) &&
     !(item.end && pathname !== item.to);
+  const bilgiSayfasi = item.to === "/proje/bilgi" && menuYolu(pathname) === item.to;
 
   return (
     <>
@@ -424,15 +430,17 @@ function SideLink({ item }: { item: NavDef }) {
         end={item.to === "/" || !!item.end}
         className={({ isActive }) =>
           "relative flex items-center gap-3 px-3 py-2.5 rounded-[9px] text-[14px] transition min-w-0 " +
-          (isActive ? "text-white" : "hover:opacity-90")
+          (isActive || bilgiSayfasi ? "text-white" : "hover:opacity-90")
         }
         style={({ isActive }) =>
-          isActive
+          isActive || bilgiSayfasi
             ? { background: "var(--chrome-active)", color: "#fff" }
             : { color: "var(--chrome-text-2)" }
         }
       >
-        {({ isActive }) => (
+        {({ isActive: eslesti }) => {
+          const isActive = eslesti || bilgiSayfasi;
+          return (
           <>
             <span
               className="flex-none [&>svg]:w-[18px] [&>svg]:h-[18px] [&>svg]:fill-none [&>svg]:stroke-current [&>svg]:[stroke-width:1.7]"
@@ -453,7 +461,8 @@ function SideLink({ item }: { item: NavDef }) {
               />
             )}
           </>
-        )}
+        );
+        }}
       </NavLink>
 
       {inSection && (
