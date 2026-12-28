@@ -36,6 +36,7 @@ type Current = {
   summary: Summary;
   is_template: boolean;
   item_prices?: Record<string, number> | null;
+  contract_amount?: number | null;
 };
 
 type Sekme = "karsilastirma" | "direkt" | "endirekt";
@@ -79,11 +80,12 @@ type Hesap = {
   grup: Record<string, number>; // ana grup toplamları (yalnızca üst düzey satırlar)
   ara: number;
   toplam: number;
+  karKodu: string; // sözleşme bedelinden hesaplanan kar satırı ("" = yok)
 };
 
 // Sunucudaki hesapla aynı mantık — yalnızca canlı önizleme için; kaydı sunucu yeniden hesaplar.
 // Üst kalemin tutarı alt kalemlerin toplamıdır; genel toplam yalnızca üst düzey satırları sayar.
-function hesapla(lines: Line[], amounts: Record<string, string>, rates: Record<string, string>): Hesap {
+function hesapla(lines: Line[], amounts: Record<string, string>, rates: Record<string, string>, bedel?: number | null): Hesap {
   const tutar: Record<string, number> = {};
   const girdi = (kod: string) => trToNumber(amounts[kod] ?? "") || 0;
   for (const l of lines) {
@@ -109,8 +111,18 @@ function hesapla(lines: Line[], amounts: Record<string, string>, rates: Record<s
     if (l.parent_code) continue;
     grup[l.group_code] = (grup[l.group_code] ?? 0) + (tutar[l.line_code] ?? 0);
   }
-  const toplam = ara + (grup.D ?? 0) + (grup.E ?? 0) + (grup.F ?? 0) + (grup.G ?? 0);
-  return { tutar, grup, ara, toplam };
+  let toplam = ara + (grup.D ?? 0) + (grup.E ?? 0) + (grup.F ?? 0) + (grup.G ?? 0);
+  // Sözleşme bedeli varsa kar, bedel eksi diğer her şeydir (sunucu ile aynı).
+  const karSatiri = bedel && bedel > 0
+    ? lines.find((l) => l.group_code === "G" && !l.parent_code && !lines.some((c) => c.parent_code === l.line_code))
+    : undefined;
+  if (karSatiri && bedel) {
+    const fark = bedel - toplam;
+    tutar[karSatiri.line_code] = (tutar[karSatiri.line_code] ?? 0) + fark;
+    grup.G = (grup.G ?? 0) + fark;
+    toplam = bedel;
+  }
+  return { tutar, grup, ara, toplam, karKodu: karSatiri?.line_code ?? "" };
 }
 
 export default function ButcePage() {
@@ -195,7 +207,10 @@ export default function ButcePage() {
       : { satirlar: draft, tutarlar: amounts, turetilen: new Set<string>(), eksik: new Map<string, string>(), dusenAltKalem: 0 },
     [draft, amounts, kalemler, fiyatlar],
   );
-  const hesap = useMemo(() => hesapla(eff.satirlar, eff.tutarlar, rates), [eff, rates]);
+  const hesap = useMemo(
+    () => hesapla(eff.satirlar, eff.tutarlar, rates, data?.contract_amount),
+    [eff, rates, data?.contract_amount],
+  );
 
   function kodVarMi(kod: string) {
     return draft.some((l) => l.line_code === kod);
@@ -277,7 +292,7 @@ export default function ButcePage() {
         name: names[l.line_code] ?? l.name,
         kind: l.kind,
         rate_pct: l.kind === "percent" ? oran(rates[l.line_code]) : null,
-        amount: l.kind === "amount" && !altli ? trToNumber(eff.tutarlar[l.line_code] ?? "") || 0 : 0,
+        amount: l.kind === "amount" && !altli && l.line_code !== hesap.karKodu ? trToNumber(eff.tutarlar[l.line_code] ?? "") || 0 : 0,
         note: notes[l.line_code] ?? "",
       };
     });
@@ -453,9 +468,10 @@ export default function ButcePage() {
     const kod = l.line_code;
     const altlar = eff.satirlar.filter((c) => c.parent_code === kod);
     const turetildi = eff.turetilen.has(kod);
+    const otomatikKar = kod === hesap.karKodu;
     const ustVar = altlar.length > 0;
     const tutar = hesap.tutar[kod] ?? 0;
-    const girilmedi = !ustVar && !turetildi && l.kind === "amount" && !trToNumber(amounts[kod] ?? "");
+    const girilmedi = !ustVar && !turetildi && !otomatikKar && l.kind === "amount" && !trToNumber(amounts[kod] ?? "");
     return (
       <div className={`grid grid-cols-12 gap-3 items-center px-4 py-2 ${altMi ? "bg-beton-950/40" : ""}`}>
         <div className={`col-span-4 text-sm text-beton-300 flex items-center gap-2 ${altMi ? "pl-6" : ""}`}>
@@ -471,7 +487,9 @@ export default function ButcePage() {
           {ustVar && <span className="text-[10px] shrink-0 rounded bg-beton-700/50 text-beton-300 px-1.5 py-0.5">{altlar.length} alt kalem</span>}
         </div>
         <div className="col-span-3">
-          {l.kind === "percent" ? (
+          {otomatikKar ? (
+            <div className="text-right text-xs text-beton-500 pr-1">sözleşme bedeli − maliyet</div>
+          ) : l.kind === "percent" ? (
             <OranInput className={inputCls} value={rates[kod] ?? ""} disabled={!yazilir}
               onChange={(v) => setRates({ ...rates, [kod]: v })} />
           ) : ustVar ? (
@@ -488,10 +506,10 @@ export default function ButcePage() {
           value={notes[kod] ?? ""} disabled={!yazilir}
           onChange={(e) => setNotes({ ...notes, [kod]: e.target.value })} />
         <div className="col-span-1 flex flex-col items-end gap-1 text-xs">
-          {yazilir && !turetildi && (
+          {yazilir && !turetildi && !otomatikKar && (
             <button type="button" onClick={() => satirSil(kod)} className="text-red-400 hover:underline">Sil</button>
           )}
-          {yazilir && !turetildi && !altMi && l.kind === "amount" && (
+          {yazilir && !turetildi && !otomatikKar && !altMi && l.kind === "amount" && (
             <button type="button" onClick={() => setEkle({ grup: l.group_code, ust: kod, ad: "", tur: "amount", oran: "" })}
               className="text-emniyet-400 hover:underline">+ Alt</button>
           )}

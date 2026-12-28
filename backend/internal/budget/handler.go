@@ -51,6 +51,17 @@ func parseProjectID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 	return id, true
 }
 
+// contractAmount — TL sözleşme bedeli; yoksa ya da döviz ise nil.
+func (h *Handler) contractAmount(r *http.Request, pid uuid.UUID) (*float64, error) {
+	var amount *float64
+	err := h.pool.QueryRow(r.Context(), `SELECT contract_amount::float8 FROM projects
+		WHERE id=$1 AND COALESCE(currency,'TRY')='TRY' AND contract_amount > 0`, pid).Scan(&amount)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return amount, err
+}
+
 // Get — en son bütçe revizyonu. Hiç revizyon yoksa boş şablon döner
 // (revision_no = null); kullanıcı şablonu doldurup ilk kaydı oluşturur.
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -67,6 +78,11 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, http.StatusNotFound, httpx.CodeNotFound, "Proje bulunamadı.", nil)
 		return
 	}
+	bedel, err := h.contractAmount(r, pid)
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
 	var (
 		id         uuid.UUID
 		revNo      int
@@ -78,9 +94,10 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		WHERE project_id=$1 ORDER BY revision_no DESC LIMIT 1`, pid).Scan(&id, &revNo, &reason, &createdAt, &itemPrices)
 	if errors.Is(err, pgx.ErrNoRows) {
 		lines := TemplateLines()
+		summary := ComputeWithContract(lines, bedel)
 		httpx.JSON(w, http.StatusOK, map[string]interface{}{
 			"revision_no": nil, "reason": "", "created_at": nil,
-			"lines": lines, "summary": Compute(lines), "is_template": true,
+			"lines": lines, "summary": summary, "is_template": true, "contract_amount": bedel,
 		})
 		return
 	}
@@ -104,9 +121,10 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		}
 		lines = append(lines, l)
 	}
+	summary := ComputeWithContract(lines, bedel)
 	httpx.JSON(w, http.StatusOK, map[string]interface{}{
-		"revision_no": revNo, "reason": reason, "created_at": createdAt,
-		"lines": lines, "summary": Compute(lines), "is_template": false, "item_prices": itemPrices,
+		"revision_no": revNo, "reason": reason, "created_at": createdAt, "contract_amount": bedel,
+		"lines": lines, "summary": summary, "is_template": false, "item_prices": itemPrices,
 	})
 }
 
@@ -139,6 +157,11 @@ func (h *Handler) Revisions(w http.ResponseWriter, r *http.Request) {
 		heads = append(heads, hd)
 	}
 	rows.Close()
+	bedel, err := h.contractAmount(r, pid)
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
 	out := []revisionDTO{}
 	for _, hd := range heads {
 		lr, err := h.pool.Query(r.Context(), `SELECT group_code, line_code, COALESCE(parent_code,''), name, kind, rate_pct::float8, amount::float8, note
@@ -158,7 +181,7 @@ func (h *Handler) Revisions(w http.ResponseWriter, r *http.Request) {
 			lines = append(lines, l)
 		}
 		lr.Close()
-		out = append(out, revisionDTO{RevisionNo: hd.revNo, Reason: hd.reason, CreatedAt: hd.createdAt, Summary: Compute(lines)})
+		out = append(out, revisionDTO{RevisionNo: hd.revNo, Reason: hd.reason, CreatedAt: hd.createdAt, Summary: ComputeWithContract(lines, bedel)})
 	}
 	httpx.JSON(w, http.StatusOK, map[string]interface{}{"revisions": out})
 }
@@ -214,7 +237,12 @@ func (h *Handler) Save(w http.ResponseWriter, r *http.Request) {
 			merged[i].RatePct = nil
 		}
 	}
-	summary := Compute(merged)
+	bedel, err := h.contractAmount(r, pid)
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	summary := ComputeWithContract(merged, bedel)
 
 	tx, err := h.pool.Begin(r.Context())
 	if err != nil {

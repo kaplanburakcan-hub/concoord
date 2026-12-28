@@ -66,7 +66,11 @@ func (h *Handler) Drafts(w http.ResponseWriter, r *http.Request) {
 			httpx.Internal(w, r)
 			return
 		}
-		d.Summary = Compute(d.Lines)
+		bedel := amount
+		if currency != "TRY" {
+			bedel = nil
+		}
+		d.Summary = ComputeWithContract(d.Lines, bedel)
 		list = append(list, d)
 	}
 	if rows.Err() != nil {
@@ -111,7 +115,12 @@ func (h *Handler) SaveDraft(w http.ResponseWriter, r *http.Request) {
 		httpx.ValidationFailed(w, r, errs)
 		return
 	}
-	Compute(req.Lines) // yüzde ve üst kalem tutarlarını yerine yazar
+	bedel, err := h.contractAmount(r, pid)
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	ComputeWithContract(req.Lines, bedel) // yüzde, üst kalem ve kar tutarlarını yerine yazar
 
 	ctx := r.Context()
 	tx, err := h.pool.Begin(ctx)
