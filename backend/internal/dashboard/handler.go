@@ -222,7 +222,13 @@ func (h *Handler) ProjectDashboard(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r)
 		return
 	}
-	if canFin && sub == nil {
+	// EVM paneli BAC (yapım bütçesi) taşır; bütçeyi göremeyene dönmez.
+	canBudget, err := h.eval.Can(ctx, uid, &pid, "budget.view_summary")
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	if canFin && canBudget && sub == nil {
 		out.EVM = evm
 
 		// Maliyet dağılımı (Dashboard v2) — cash_events'teki gerçek harcamalar

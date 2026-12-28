@@ -1,3 +1,4 @@
+import { useAuth } from "../../auth/AuthContext";
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import { useProjects } from "../ProjectContext";
@@ -84,6 +85,7 @@ function progressPct(start?: string, end?: string): number {
 }
 
 export default function ProjectSummaryPage() {
+  const { can } = useAuth();
   const { current: proj } = useProjects();
   const [project, setProject]     = useState<Project | null>(null);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
@@ -265,12 +267,14 @@ export default function ProjectSummaryPage() {
           good={spiNum != null && spiNum >= 0.95}
           icon={<IconTrend />}
         />
-        <PanelKpi
-          label="Toplam Bütçe"
-          value={fmt(project.budget_total, project.currency)}
-          hint={project.currency}
-          icon={<IconReceiptMini />}
-        />
+        {can("budget.view_summary") && (
+          <PanelKpi
+            label="Toplam Bütçe"
+            value={fmt(project.budget_total, project.currency)}
+            hint={project.currency}
+            icon={<IconReceiptMini />}
+          />
+        )}
         <PanelKpi
           label="Kilometre Taşı"
           value={`${msCompleted} / ${msTotal}`}

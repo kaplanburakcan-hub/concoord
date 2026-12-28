@@ -348,7 +348,8 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
     ["Kat / Blok Bilgisi", project.kat_blok_bilgisi || "—"],
     ["Sözleşme para birimi", project.currency],
     ["Sözleşme Bedeli", project.contract_amount != null ? project.contract_amount.toLocaleString("tr-TR") : "—"],
-    ["Yapım Bütçesi", project.budget_total != null ? project.budget_total.toLocaleString("tr-TR") : "—"],
+    ...(can("budget.view_summary")
+      ? [["Yapım Bütçesi", project.budget_total != null ? project.budget_total.toLocaleString("tr-TR") : "—"] as [string, ReactNode]] : []),
     ["KDV", vergiMetni(vergi.kdv_muaf, vergi.kdv_pct)],
     ["Stopaj", vergiMetni(vergi.stopaj_muaf, vergi.stopaj_pct)],
     ["Damga Vergisi", vergiMetni(vergi.damga_muaf, vergi.damga_pct)],

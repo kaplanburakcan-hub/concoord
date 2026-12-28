@@ -137,7 +137,7 @@ export default function App() {
                       <Route
                         path="/aylik-raporlar"
                         element={
-                          <RequirePerm perm="reports.view_financial_reports">
+                          <RequirePerm perm="budget.view_summary">
                             <MonthlyReportsPage />
                           </RequirePerm>
                         }

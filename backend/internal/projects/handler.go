@@ -4,6 +4,7 @@
 package projects
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -126,6 +127,10 @@ func (h *Handler) ListProjects(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var p projectDTO
 		if err := scanProject(rows, &p); err != nil {
+			httpx.Internal(w, r)
+			return
+		}
+		if err := h.hideBudget(r.Context(), uid, &p); err != nil {
 			httpx.Internal(w, r)
 			return
 		}
@@ -307,7 +312,25 @@ func (h *Handler) GetProject(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r)
 		return
 	}
+	uid, _ := auth.UserIDFrom(r.Context())
+	if err := h.hideBudget(r.Context(), uid, &p); err != nil {
+		httpx.Internal(w, r)
+		return
+	}
 	httpx.JSON(w, http.StatusOK, map[string]interface{}{"project": p})
+}
+
+// hideBudget — Yapım Bütçesi yalnız bütçe sayfasını görebilenlere döner
+// (müşteri rolü görmez).
+func (h *Handler) hideBudget(ctx context.Context, uid uuid.UUID, p *projectDTO) error {
+	ok, err := h.eval.Can(ctx, uid, &p.ID, "budget.view_summary")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		p.BudgetTotal = nil
+	}
+	return nil
 }
 
 type updateProjectReq struct {

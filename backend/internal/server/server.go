@@ -658,11 +658,11 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			pr.With(mw.RequirePermission("projects.edit")).Put("/projects/{projectID}/control-settings", dashH.PutControlSettings)
 
 			// Aylık yönetim raporu (EVM + finansal + İSG + tedarik).
-			pr.With(mw.RequirePermission("reports.view_financial_reports")).Get("/projects/{projectID}/monthly-reports", dashH.ListMonthly)
+			pr.With(mw.RequirePermission("reports.view_financial_reports"), mw.RequirePermission("budget.view_summary")).Get("/projects/{projectID}/monthly-reports", dashH.ListMonthly)
 			pr.With(mw.RequirePermission("reports.view_financial_reports"),
 				mw.RequirePermission("reports.generate_weekly")).Post("/projects/{projectID}/monthly-reports", dashH.GenerateMonthly)
-			pr.With(mw.RequirePermission("reports.view_financial_reports")).Get("/projects/{projectID}/monthly-reports/{id}", dashH.GetMonthly)
-			pr.With(mw.RequirePermission("reports.view_financial_reports")).Get("/projects/{projectID}/monthly-reports/{id}/download", dashH.DownloadMonthly)
+			pr.With(mw.RequirePermission("reports.view_financial_reports"), mw.RequirePermission("budget.view_summary")).Get("/projects/{projectID}/monthly-reports/{id}", dashH.GetMonthly)
+			pr.With(mw.RequirePermission("reports.view_financial_reports"), mw.RequirePermission("budget.view_summary")).Get("/projects/{projectID}/monthly-reports/{id}/download", dashH.DownloadMonthly)
 		})
 
 		// ---- Faz 18: Ana Sözleşme (işveren-yüklenici) ----
