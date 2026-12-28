@@ -12,7 +12,7 @@ export type Sutun = { ad: string; fiyatlar: KayitliFiyatlar };
 export default function KalemTablosu({ kalemler, sutunlar, duzenlenen }: {
   kalemler: KesifKalemi[];
   sutunlar: Sutun[]; // salt okunur bütçe sütunları (onaylı, taslaklar)
-  duzenlenen: { ad: string; fiyatlar: Fiyatlar; yaz?: (id: string, v: string) => void; oku: (id: string) => number } | null;
+  duzenlenen: { ad: string; fiyatlar: Fiyatlar; yaz?: (id: string, v: string) => void; oku: (id: string) => number | null } | null;
 }) {
   const gruplar = [...new Set(kalemler.map((k) => k.kategori))];
   const toplam = (fiyat: (k: KesifKalemi) => number | null | undefined) => {
@@ -59,7 +59,7 @@ export default function KalemTablosu({ kalemler, sutunlar, duzenlenen }: {
                           <MoneyInput testId={`kalem-${k.id}`}
                             className="w-28 rounded-md bg-beton-950 border border-beton-800 px-2 py-1 text-sm text-beton-200 text-right outline-none focus:border-emniyet-500"
                             value={duzenlenen.fiyatlar[k.id] ?? ""} onChange={(v) => duzenlenen.yaz!(k.id, v)} />
-                        ) : tl(duzenlenen.oku(k.id))}
+                        ) : hucre(duzenlenen.oku(k.id))}
                       </td>
                     )}
                     <td className={`px-3 py-1.5 ${k.agreed_unit_price != null && k.agreed_unit_price > k.birim_fiyat ? "text-red-400" : "text-beton-300"}`}>
@@ -75,7 +75,10 @@ export default function KalemTablosu({ kalemler, sutunlar, duzenlenen }: {
             <tr className="text-right tabular-nums font-semibold text-beton-100">
               <td className="px-3 py-2 text-left">Kalemlerin toplam tutarı</td>
               <td className="px-3 py-2">{tl(toplam((k) => k.birim_fiyat).tutar)}</td>
-              {duzenlenen && <td className={`px-3 py-2 ${vurgu}`}>{tl(toplam((k) => duzenlenen.oku(k.id)).tutar)}</td>}
+              {duzenlenen && <td className={`px-3 py-2 ${vurgu}`}>{(() => {
+                const t = toplam((k) => duzenlenen.oku(k.id));
+                return t.adet ? <>{tl(t.tutar)}<div className="text-[11px] font-normal text-beton-500">{t.adet} kalem</div></> : "—";
+              })()}</td>}
               <td className="px-3 py-2">
                 {anlasilan.adet ? <>{tl(anlasilan.tutar)}<div className="text-[11px] font-normal text-beton-500">{anlasilan.adet} kalem</div></> : "—"}
               </td>

@@ -1,5 +1,6 @@
-// Keşif kalemi bazında bütçe: kalem birim fiyatlarından disiplin (A) satırları
-// türetilir. Kalemi olmayan disiplin satırları elle girilmeye devam eder.
+// Keşif kalemi bazında bütçe. Bir disiplinin TÜM kalemleri fiyatlanınca tutarı
+// kalemlerden gelir; o zamana kadar girilmiş disiplin tutarı aynen kalır. Keşif
+// fiyatları satış fiyatı olabileceği için kutular keşifle doldurulmaz.
 import { amountToInput, lineTotal, sumMoney } from "../../lib/money";
 
 export type KesifKalemi = {
@@ -27,23 +28,30 @@ const DISIPLIN: Record<string, [string, string]> = {
 };
 const DIGER: [string, string] = ["A9", "Diğer keşif kalemleri"];
 
-// Kayıtlı fiyatı olmayan (sonradan eklenen) kalem keşif fiyatıyla gelir.
+// Yalnız kayıtlı fiyatlar; fiyatlanmamış kalem boş kalır.
 export function fiyatlariDoldur(kalemler: KesifKalemi[], kayitli: KayitliFiyatlar): Fiyatlar {
-  return Object.fromEntries(kalemler.map((k) => [k.id, amountToInput(kayitli?.[k.id] ?? k.birim_fiyat)]));
+  return Object.fromEntries(kalemler.flatMap((k) =>
+    kayitli?.[k.id] == null ? [] : [[k.id, amountToInput(kayitli[k.id])]]));
 }
 
 // Türetilen disiplin satırının tutarı yazılır; alt kalemleri bu bütçede düşer.
 export function turet<L extends Satir>(
   satirlar: L[], tutarlar: Record<string, string>,
-  kalemler: KesifKalemi[], fiyat: (k: KesifKalemi) => number,
+  kalemler: KesifKalemi[], fiyat: (k: KesifKalemi) => number | null,
 ) {
-  const toplam = new Map<string, { ad: string; t: number[] }>();
+  const hepsi = new Map<string, { ad: string; t: number[]; adet: number }>();
   for (const k of kalemler) {
     const [kod, ad] = DISIPLIN[k.kategori] ?? DIGER;
-    const g = toplam.get(kod) ?? { ad, t: [] };
-    g.t.push(lineTotal(k.miktar, fiyat(k)));
-    toplam.set(kod, g);
+    const g = hepsi.get(kod) ?? { ad, t: [], adet: 0 };
+    const f = fiyat(k);
+    g.adet++;
+    if (f != null) g.t.push(lineTotal(k.miktar, f));
+    hepsi.set(kod, g);
   }
+  const toplam = new Map([...hepsi].filter(([, g]) => g.t.length === g.adet));
+  // Başlanmış ama tamamlanmamış disiplinler: kod → "fiyatlı/toplam".
+  const eksik = new Map([...hepsi].filter(([, g]) => g.t.length > 0 && g.t.length < g.adet)
+    .map(([kod, g]) => [kod, `${g.t.length}/${g.adet}`]));
   const sonuc: L[] = satirlar.filter((l) => !toplam.has(l.parent_code));
   const dusen = satirlar.length - sonuc.length;
   const yeni = { ...tutarlar };
@@ -55,5 +63,5 @@ export function turet<L extends Satir>(
     sonuc.forEach((l, i) => { if (l.group_code === "A") son = i; });
     sonuc.splice(son + 1, 0, satir);
   }
-  return { satirlar: sonuc, tutarlar: yeni, turetilen: new Set(toplam.keys()), dusenAltKalem: dusen };
+  return { satirlar: sonuc, tutarlar: yeni, turetilen: new Set(toplam.keys()), eksik, dusenAltKalem: dusen };
 }

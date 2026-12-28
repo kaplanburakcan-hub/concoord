@@ -188,11 +188,11 @@ export default function ButcePage() {
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [pid]);
 
   // Kalem bazında fiyatlanan bütçede disiplin satırları kalemlerden türetilir.
-  const fiyatOku = (id: string) => trToNumber(fiyatlar?.[id] ?? "") || 0;
+  const fiyatOku = (id: string) => (fiyatlar?.[id]?.trim() ? trToNumber(fiyatlar[id]) : null);
   const eff = useMemo(
     () => fiyatlar && kalemler.length
-      ? turet(draft, amounts, kalemler, (k) => (k.id in fiyatlar ? trToNumber(fiyatlar[k.id]) || 0 : k.birim_fiyat))
-      : { satirlar: draft, tutarlar: amounts, turetilen: new Set<string>(), dusenAltKalem: 0 },
+      ? turet(draft, amounts, kalemler, (k) => fiyatOku(k.id))
+      : { satirlar: draft, tutarlar: amounts, turetilen: new Set<string>(), eksik: new Map<string, string>(), dusenAltKalem: 0 },
     [draft, amounts, kalemler, fiyatlar],
   );
   const hesap = useMemo(() => hesapla(eff.satirlar, eff.tutarlar, rates), [eff, rates]);
@@ -284,7 +284,7 @@ export default function ButcePage() {
   }
 
   const fiyatGovdesi = () => fiyatlar && kalemler.length
-    ? Object.fromEntries(kalemler.map((k) => [k.id, k.id in fiyatlar ? fiyatOku(k.id) : k.birim_fiyat]))
+    ? Object.fromEntries(kalemler.flatMap((k) => { const f = fiyatOku(k.id); return f == null ? [] : [[k.id, f]]; }))
     : null;
   const anlik = () => JSON.stringify([satirGovdesi(), fiyatGovdesi()]);
 
@@ -337,7 +337,7 @@ export default function ButcePage() {
     if (!pid || !data || !vazgecilsin()) return;
     setErr(null);
     fillFrom(data);
-    // Yeni taslak kalem bazındadır: onaylıda fiyat yoksa keşif fiyatıyla dolar.
+    // Yeni taslak onaylıyla aynı tutarlarla başlar; kalem kutuları boş gelir.
     if (kalemler.length) setFiyatlar(fiyatlariDoldur(kalemler, data.item_prices));
     setDuzen("taslak");
     setSekme("direkt");
@@ -462,6 +462,7 @@ export default function ButcePage() {
             <span>{names[kod] ?? l.name}</span>
           )}
           {girilmedi && <span className="text-[10px] shrink-0 rounded bg-amber-500/15 text-amber-400 px-1.5 py-0.5">girilmedi</span>}
+          {eff.eksik.has(kod) && <span className="text-[10px] shrink-0 rounded bg-beton-700/50 text-beton-300 px-1.5 py-0.5">{eff.eksik.get(kod)} kalem fiyatlı</span>}
           {ustVar && <span className="text-[10px] shrink-0 rounded bg-beton-700/50 text-beton-300 px-1.5 py-0.5">{altlar.length} alt kalem</span>}
         </div>
         <div className="col-span-3">
@@ -586,7 +587,7 @@ export default function ButcePage() {
         {fiyatlar && duzen && revizyonVar && (
           <p className="text-xs text-beton-300">
             Direkt maliyet: bu bütçede {para(hesap.grup.A ?? 0)} TL, onaylıda {para(data.summary.direct)} TL.
-            Keşifte karşılığı olmayan elle girilmiş disiplin tutarları korunur.
+            Bir disiplinin tüm kalemleri fiyatlanana kadar o disiplinde girili tutar kalır.
           </p>
         )}
         {eff.dusenAltKalem > 0 && duzen && (
@@ -610,7 +611,7 @@ export default function ButcePage() {
               <span>Bu bütçe disiplin toplamlarıyla girilmiş.</span>
               <button type="button" onClick={() => setFiyatlar(fiyatlariDoldur(kalemler, data.item_prices))}
                 className="rounded-md border border-beton-700 px-3 py-1.5 text-beton-200">
-                Kalem bazında fiyatla (disiplin tutarları keşiften yeniden hesaplanır)
+                Kalem bazında fiyatla
               </button>
             </div>
           )}
