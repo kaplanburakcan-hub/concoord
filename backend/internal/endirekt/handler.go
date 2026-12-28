@@ -46,6 +46,8 @@ type Kalem struct {
 	BirimFiyat  *float64 `json:"birim_fiyat"`
 	Planlanan   float64  `json:"planlanan"`
 	Gerceklesen float64  `json:"gerceklesen"`
+	// MaasGideri: Gerceklesen içindeki otomatik maaş tahakkuku.
+	MaasGideri float64 `json:"maas_gideri"`
 }
 
 type Gider struct {
@@ -154,7 +156,8 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.pool.Query(r.Context(), `
 		SELECT k.id::text, k.kategori, k.bolum, k.ad, k.birim, k.miktar::float8, k.sure::float8, k.is_suresince, k.birim_fiyat::float8,
 		       `+planlananSQL+`::float8,
-		       COALESCE((SELECT sum(g.tutar) FROM endirekt_giderleri g WHERE g.kalem_id=k.id),0)::float8
+		       COALESCE((SELECT sum(g.tutar) FROM endirekt_giderleri g WHERE g.kalem_id=k.id),0)::float8,
+		       0::float8
 		FROM endirekt_kalemleri k
 		WHERE k.project_id=$1 ORDER BY k.sira, k.created_at, k.ad`, pid, sure.Ay)
 	if err != nil {
@@ -169,7 +172,26 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	if list == nil {
 		list = []Kalem{}
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"kategoriler": Kategoriler, "kalemler": list, "is_suresi": sure})
+	// Personel maaşları bağlı oldukları kalemin gerçekleşenine eklenir.
+	maaslar, _, err := h.maaslar(r.Context(), pid, bugunUTC())
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	maas := map[string]float64{}
+	baglanmamis := 0.0
+	for _, m := range maaslar {
+		if m.KalemID == "" {
+			baglanmamis += m.Toplam
+		}
+		maas[m.KalemID] += m.Toplam
+	}
+	for i := range list {
+		list[i].MaasGideri = math.Round(maas[list[i].ID]*100) / 100
+		list[i].Gerceklesen = math.Round((list[i].Gerceklesen+maas[list[i].ID])*100) / 100
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"kategoriler": Kategoriler, "kalemler": list, "is_suresi": sure,
+		"baglanmamis_maas": math.Round(baglanmamis*100) / 100})
 }
 
 // Sablon — standart kalem listesini projeye ekler; var olanlar atlanır.

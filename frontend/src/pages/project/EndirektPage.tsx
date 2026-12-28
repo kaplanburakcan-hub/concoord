@@ -5,6 +5,7 @@ import { useProjects } from "../../projects/ProjectContext";
 import MoneyInput from "../../components/MoneyInput";
 import { amountToInput, trToNumber } from "../../lib/money";
 import EndirektGiderler from "./EndirektGiderler";
+import PersonelMaaslari from "./PersonelMaaslari";
 
 // Endirekt giderler: kalem listesi, planlanan (adet × süre × birim fiyat) ve
 // gerçekleşen. Kalem eklenip çıkarılabilir; gider yalnız listedeki kaleme girilir.
@@ -13,7 +14,7 @@ type Kategori = { kod: string; ad: string; butce_kodu: string };
 export type Kalem = {
   id: string; kategori: string; bolum: string; ad: string; birim: string;
   miktar: number | null; sure: number | null; is_suresince: boolean; birim_fiyat: number | null;
-  planlanan: number; gerceklesen: number;
+  planlanan: number; gerceklesen: number; maas_gideri?: number;
 };
 
 export const inp = "rounded-md border border-beton-800 bg-beton-950 px-2 py-1 text-sm text-beton-200 outline-none focus:border-emniyet-500";
@@ -37,6 +38,7 @@ export default function EndirektPage() {
   const [kategoriler, setKategoriler] = useState<Kategori[]>([]);
   const [kalemler, setKalemler] = useState<Kalem[]>([]);
   const [isSuresi, setIsSuresi] = useState<IsSuresi | null>(null);
+  const [baglanmamis, setBaglanmamis] = useState(0);
   const [yuklendi, setYuklendi] = useState(false);
   const [acik, setAcik] = useState<Set<string>>(new Set());
   const [sadeceGirilen, setSadeceGirilen] = useState(false);
@@ -47,10 +49,11 @@ export default function EndirektPage() {
   const yukle = useCallback(async () => {
     if (!pid) return;
     try {
-      const r = await api<{ kategoriler: Kategori[]; kalemler: Kalem[]; is_suresi?: IsSuresi }>(`/projects/${pid}/endirekt`, { projectId: pid });
+      const r = await api<{ kategoriler: Kategori[]; kalemler: Kalem[]; is_suresi?: IsSuresi; baglanmamis_maas?: number }>(`/projects/${pid}/endirekt`, { projectId: pid });
       setKategoriler(r.kategoriler);
       setKalemler(r.kalemler);
       setIsSuresi(r.is_suresi ?? null);
+      setBaglanmamis(r.baglanmamis_maas ?? 0);
     } catch (e) {
       setErr(hataMetni(e));
     } finally {
@@ -123,6 +126,13 @@ export default function EndirektPage() {
         <p className="rounded-lg border border-emniyet-500/40 bg-emniyet-500/10 px-4 py-2 text-sm text-beton-200">
           İşin süresi tanımlı değil. Proje Bilgileri'ne başlangıç ve bitiş tarihi ya da Ana Sözleşme'ye iş süresi girin;
           o zamana kadar süre elle girilen değerdir (boşsa 1).
+        </p>
+      )}
+
+      {duzenler && <PersonelMaaslari key={pid} pid={pid} kalemler={kalemler} onDegisti={yukle} />}
+      {baglanmamis > 0 && (
+        <p className="text-sm text-amber-400">
+          {para(baglanmamis)} TL maaş gideri hiçbir endirekt kaleme bağlı değil; toplamlara dahil edilmedi.
         </p>
       )}
 
@@ -251,7 +261,10 @@ function KalemSatiri({ k, pid, duzenler, istek, yukle, fiyatAdi, isAy }: {
           </div>
         </td>
         <td className="whitespace-nowrap px-3 text-right tabular-nums text-beton-100">{para(k.planlanan)} TL</td>
-        <td className="whitespace-nowrap px-3 text-right tabular-nums text-beton-300">{para(k.gerceklesen)} TL</td>
+        <td className="whitespace-nowrap px-3 text-right tabular-nums text-beton-300">
+          {para(k.gerceklesen)} TL
+          {!!k.maas_gideri && <div className="text-[11px] text-beton-500">{para(k.maas_gideri)} maaş</div>}
+        </td>
         <td className="whitespace-nowrap py-1 pl-1 pr-3 text-right text-xs leading-5">
           <button type="button" onClick={() => setGiderAcik(!giderAcik)} className="text-emniyet-400 hover:underline">
             {duzenler ? "Gider" : "Giderler"}
