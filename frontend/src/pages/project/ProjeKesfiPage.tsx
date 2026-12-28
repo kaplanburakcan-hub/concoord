@@ -341,7 +341,7 @@ export default function ProjeKesfiPage() {
   );
 
   return (
-    <div className="max-w-7xl mx-auto p-6 space-y-6">
+    <div className="p-4 xl:p-6 space-y-6">
       {/* Başlık + genel toplam */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
@@ -427,13 +427,13 @@ export default function ProjeKesfiPage() {
                     <table className="w-full text-sm">
                       <thead>
                         <tr className="text-beton-500 text-xs border-b border-beton-800/40">
-                          <th className="py-2 px-3 text-left font-medium w-14">Poz No</th>
-                          <th className="py-2 px-3 text-left font-medium">Tanım</th>
+                          <th className="py-2 px-2 text-left font-medium w-px whitespace-nowrap">Poz No</th>
+                          <th className="py-2 px-2 text-left font-medium w-full min-w-[320px]">Tanım</th>
                           <th className="py-2 px-3 text-left font-medium w-16">Birim</th>
                           <th className="py-2 px-3 text-right font-medium w-24">Miktar</th>
                           <th className="py-2 px-3 text-right font-medium w-28">Malzeme</th>
                           <th className="py-2 px-3 text-right font-medium w-28">İşçilik</th>
-                          <th className="py-2 px-3 text-right font-medium w-28">Birim Fiyat</th>
+                          <th className="py-2 px-3 whitespace-nowrap text-right font-medium w-28">Birim Fiyat</th>
                           <th className="py-2 px-3 text-right font-medium w-36">Tutar</th>
                           <th className="py-2 px-3 text-left font-medium w-32">Atama</th>
                           {canEdit && <th className="py-2 px-3 w-16" />}
@@ -587,27 +587,27 @@ function ViewRow({ it, canEdit, canAssign, onEdit, onDelete, onAssign, onUnassig
   const ayri = it.assignments ?? [];
   return (
     <>
-      <td className="py-2 px-3 text-beton-500 text-xs">{it.poz_no || "—"}</td>
-      <td className="py-2 px-3 text-beton-100">
+      <td className="py-2 px-2 text-beton-500 text-xs whitespace-nowrap">{it.poz_no || "—"}</td>
+      <td className="py-2 px-2 text-beton-100">
         {it.tanim}
         {grupKategori(it.kategori) !== it.kategori && (
           <span className="ml-2 text-[11px] text-beton-500">({it.kategori})</span>
         )}
       </td>
-      <td className="py-2 px-3 text-beton-400">{it.birim}</td>
-      <td className="py-2 px-3 text-right tabular-nums text-beton-400">
+      <td className="py-2 px-3 whitespace-nowrap text-beton-400">{it.birim}</td>
+      <td className="py-2 px-3 whitespace-nowrap text-right tabular-nums text-beton-400">
         {it.miktar.toLocaleString("tr-TR", { maximumFractionDigits: 2 })}
       </td>
-      <td className="py-2 px-3 text-right tabular-nums font-mono text-beton-400">
+      <td className="py-2 px-3 whitespace-nowrap text-right tabular-nums font-mono text-beton-400">
         {fmt(it.malzeme_birim_fiyat ?? 0)}
       </td>
-      <td className="py-2 px-3 text-right tabular-nums font-mono text-beton-400">
+      <td className="py-2 px-3 whitespace-nowrap text-right tabular-nums font-mono text-beton-400">
         {fmt(it.iscilik_birim_fiyat ?? 0)}
       </td>
-      <td className="py-2 px-3 text-right tabular-nums font-mono text-beton-400">
+      <td className="py-2 px-3 whitespace-nowrap text-right tabular-nums font-mono text-beton-400">
         {fmt(it.birim_fiyat)}
       </td>
-      <td className="py-2 px-3 text-right tabular-nums font-mono text-beton-100 font-medium">
+      <td className="py-2 px-3 whitespace-nowrap text-right tabular-nums font-mono text-beton-100 font-medium">
         {fmt(lineTotal(it.miktar, it.birim_fiyat))}
       </td>
       <td className="py-2 px-3">

@@ -391,7 +391,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
               levha (bkz. Dashboard.tsx / ProjectSummaryPage.tsx) — diğer tüm
               sayfalardaki max-w-6xl okunabilirlik sınırı burada gereksiz yere
               boşluk bırakıyordu, bu yüzden bu iki sayfada kaldırıldı. */}
-          <div className={((pathname === "/" || pathname === "/proje/ozet" || pathname === "/proje/butce" || pathname === "/proje/endirekt") ? "max-w-[1600px]" : "max-w-6xl") + " w-full mx-auto px-6 py-8"}>
+          <div className={((pathname === "/" || pathname === "/proje/ozet" || pathname === "/proje/butce" || pathname === "/proje/endirekt" || pathname === "/proje/kesif") ? "max-w-[1600px]" : "max-w-6xl") + " w-full mx-auto px-6 py-8"}>
             {children}
           </div>
         </main>
