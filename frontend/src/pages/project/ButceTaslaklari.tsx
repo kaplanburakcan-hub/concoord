@@ -43,7 +43,7 @@ export default function ButceTaslaklari<L>({ veri, onayli, acikId, duzenler, onA
         </div>
         {duzenler && (
           <button type="button" onClick={onYeni} className="rounded-md border border-beton-700 px-3 py-1 text-xs text-beton-300 hover:text-beton-100">
-            + Yeni taslak (endirektler dahil)
+            + Yeni taslak
           </button>
         )}
       </header>

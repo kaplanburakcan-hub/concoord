@@ -332,7 +332,8 @@ export default function ButcePage() {
     setBilgi(null);
   }
 
-  // Yeni taslak onaylı bütçeden (yoksa şablondan) başlar, endirektler sayfadan gelir.
+  // Yeni taslak onaylı bütçenin aynısıyla başlar. Onaylı bütçe yoksa şablondan
+  // başlar ve endirektler Endirekt Giderler sayfasından gelir.
   async function yeniTaslak() {
     if (!pid || !data || !vazgecilsin()) return;
     setErr(null);
@@ -346,6 +347,10 @@ export default function ButcePage() {
     setReason("");
     setTemiz(null);
     setEkle(null);
+    if (!data.is_template) {
+      setBilgi("Yeni taslak onaylı bütçenin tutarlarıyla başladı.");
+      return;
+    }
     try {
       const a = await endirektTutarlari(pid, data.lines);
       setAmounts((x) => ({ ...x, ...Object.fromEntries(Object.entries(a.tutarlar).map(([k, v]) => [k, amountToInput(v)])) }));
