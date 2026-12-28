@@ -1,6 +1,9 @@
 package projects
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // Saf doğrulama fonksiyonları — DB'siz, tam test edilebilir. Handler'lar bunları
 // çağırır; testler doğrudan doğrular (Plan: kritik kurallar kod düzeyinde garanti).
@@ -88,6 +91,20 @@ func ValidateContractor(name string) map[string]string {
 	f := map[string]string{}
 	if strings.TrimSpace(name) == "" {
 		f["contractor_name"] = "zorunlu"
+	}
+	return f
+}
+
+// ValidateDates — proje başlangıç ve bitiş tarihleri (YYYY-MM-DD; boş olabilir).
+func ValidateDates(start, end string) map[string]string {
+	f := map[string]string{}
+	for alan, v := range map[string]string{"start_date": start, "end_date": end} {
+		if _, err := time.Parse(time.DateOnly, v); v != "" && err != nil {
+			f[alan] = "geçerli bir tarih girin"
+		}
+	}
+	if len(f) == 0 && start != "" && end != "" && end < start {
+		f["end_date"] = "bitiş tarihi başlangıçtan önce olamaz"
 	}
 	return f
 }

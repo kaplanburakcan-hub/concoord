@@ -36,6 +36,7 @@ const ALAN_ADI: Record<string, string> = {
   contractor_name: "Yüklenici", budget_total: "Yapım Bütçesi", contract_amount: "Sözleşme Bedeli",
   accent_color: "Vurgu Rengi", site_handover_date: "Yer Teslim Tarihi",
   client_rep_name: "İşveren Proje Sorumlusu", site_manager_name: "Şantiye Şefi",
+  start_date: "Başlangıç Tarihi", end_date: "Bitiş Tarihi",
 };
 
 type Milestone = {
@@ -240,7 +241,8 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
 
   function duzenle() {
     // Sunucu tarihi saatli döner; tarih kutusu yalnız YYYY-MM-DD gösterir.
-    setF({ ...project, ulke: project.ulke || TURKIYE, site_handover_date: project.site_handover_date?.slice(0, 10) });
+    setF({ ...project, ulke: project.ulke || TURKIYE, site_handover_date: project.site_handover_date?.slice(0, 10),
+      start_date: project.start_date?.slice(0, 10), end_date: project.end_date?.slice(0, 10) });
     setTutar({ contract_amount: amountToInput(project.contract_amount), budget_total: amountToInput(project.budget_total) });
     setVergiDegisti(false);
     vergiYukle();
@@ -286,6 +288,8 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
           budget_total: project.budget_from_revision || tutar.budget_total === "" ? undefined : trToNumber(tutar.budget_total),
           contract_amount: tutar.contract_amount === "" ? undefined : trToNumber(tutar.contract_amount),
           accent_color: f.accent_color ?? "",
+          start_date: f.start_date ?? "",
+          end_date: f.end_date ?? "",
           site_handover_date: f.site_handover_date ?? "",
           client_rep_name: f.client_rep_name ?? "",
           site_manager_name: f.site_manager_name ?? "",
@@ -355,6 +359,8 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
     ["Damga Vergisi", vergiMetni(vergi.damga_muaf, vergi.damga_pct)],
     ...(vergiKayitli && vergi.muafiyet_aciklama
       ? [["Muafiyet dayanağı", vergi.muafiyet_aciklama] as [string, ReactNode]] : []),
+    ["Başlangıç Tarihi", project.start_date ? fmtDateTR(project.start_date) : "—"],
+    ["Bitiş Tarihi", project.end_date ? fmtDateTR(project.end_date) : "—"],
     ["Statü", STATUS_LABEL[project.status] ?? project.status],
     ...(project.status === "Active" ? [
       ["Yer Teslim / İş Başı Tarihi", project.site_handover_date ? fmtDateTR(project.site_handover_date) : "—"] as [string, ReactNode],
@@ -507,6 +513,13 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
         </p>
       </Field>
       <TaxFields value={vergi} disabled={!canVergi} onChange={(v) => { setVergi(v); setVergiDegisti(true); }} />
+      <Field label="Başlangıç Tarihi">
+        <input type="date" className={inp} data-testid="baslangic-tarihi" value={f.start_date ?? ""} onChange={(e) => setF({ ...f, start_date: e.target.value })} />
+      </Field>
+      <Field label="Bitiş Tarihi">
+        <input type="date" className={inp} data-testid="bitis-tarihi" min={f.start_date || undefined} value={f.end_date ?? ""} onChange={(e) => setF({ ...f, end_date: e.target.value })} />
+        <p className="mt-1 text-xs text-beton-500">Süre uzatımı alındığında burayı güncelleyin; endirekt giderlerdeki iş süresi buna göre hesaplanır.</p>
+      </Field>
       <Field label="Statü">
         <select className={inp} value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
           {["Planning", "Active", "OnHold", "Closed", "Archived"].map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}

@@ -208,6 +208,10 @@ func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
 		httpx.ValidationFailed(w, r, map[string]string{"accent_color": "geçerli bir hex renk kodu girin (#RRGGBB)"})
 		return
 	}
+	if fields := ValidateDates(strDeref(req.StartDate), strDeref(req.EndDate)); len(fields) > 0 {
+		httpx.ValidationFailed(w, r, fields)
+		return
+	}
 	if fields := ValidateAmounts(req.BudgetTotal, req.ContractAmount); len(fields) > 0 {
 		httpx.ValidationFailed(w, r, fields)
 		return
@@ -470,6 +474,18 @@ func (h *Handler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 	contractAmount := before.ContractAmount
 	if req.ContractAmount != nil {
 		contractAmount = req.ContractAmount
+	}
+	// Gönderilmeyen (ya da boş) tarih eski değerinde kalır.
+	bas, bit := strDeref(req.StartDate), strDeref(req.EndDate)
+	if bas == "" && before.StartDate != nil {
+		bas = before.StartDate.Format(time.DateOnly)
+	}
+	if bit == "" && before.EndDate != nil {
+		bit = before.EndDate.Format(time.DateOnly)
+	}
+	if fields := ValidateDates(bas, bit); len(fields) > 0 {
+		httpx.ValidationFailed(w, r, fields)
+		return
 	}
 	if fields := ValidateAmounts(budget, contractAmount); len(fields) > 0 {
 		httpx.ValidationFailed(w, r, fields)
