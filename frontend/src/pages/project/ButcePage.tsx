@@ -7,7 +7,7 @@ import MoneyInput from "../../components/MoneyInput";
 import OranInput from "../../components/OranInput";
 import EndirekttenAl, { endirektTutarlari } from "./EndirekttenAl";
 import ButceTaslaklari, { type Taslak, type TaslakVerisi } from "./ButceTaslaklari";
-import { amountToInput, trToNumber } from "../../lib/money";
+import { amountToInput, lineTotal, sumMoney, trToNumber } from "../../lib/money";
 import KalemTablosu from "./KalemTablosu";
 import { fiyatlariDoldur, turet, type Fiyatlar, type KayitliFiyatlar, type KesifKalemi } from "./kalemButce";
 
@@ -603,7 +603,8 @@ export default function ButcePage() {
       </div>
 
       {sekme === "karsilastirma" && taslaklar && (
-        <ButceTaslaklari veri={taslaklar} onayli={revizyonVar ? data.summary : null} acikId={acik?.id ?? null}
+        <ButceTaslaklari veri={taslaklar} onayli={revizyonVar ? data.summary : null}
+          kesif={sumMoney(kalemler.map((k) => lineTotal(k.miktar, k.birim_fiyat)))} acikId={acik?.id ?? null}
           duzenler={can("budget.edit")} onAc={taslagiAc} onSil={taslakSil} onYeni={yeniTaslak} />
       )}
 

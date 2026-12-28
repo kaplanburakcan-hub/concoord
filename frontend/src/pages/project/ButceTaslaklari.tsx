@@ -20,11 +20,26 @@ const SATIRLAR: [string, (s: Ozet) => number][] = [
   ["Bütçe genel toplamı", (s) => s.grand_total],
 ];
 
-export default function ButceTaslaklari<L>({ veri, onayli, acikId, duzenler, onAc, onSil, onYeni }: {
-  veri: TaslakVerisi<L>; onayli: Ozet | null; acikId: string | null; duzenler: boolean;
+// Keşif bedelini onaylı bütçenin grup oranlarıyla dağıtır. Keşif fiyatları
+// endirekt ve kârı ayrı taşımadığı için dağılım orandan gelir; yuvarlama farkı
+// direkt maliyete yazılır ki toplam keşif bedeline eşit kalsın.
+function kesifOzeti(kesif: number, o: Ozet): Ozet {
+  const pay = (v: number) => Math.round((kesif * v * 100) / o.grand_total) / 100;
+  const s = {
+    indirect: pay(o.indirect), central: pay(o.central), statutory: pay(o.statutory),
+    reserves: pay(o.reserves), provisional: pay(o.provisional), management: pay(o.management),
+    profit: pay(o.profit),
+  };
+  const digerleri = Object.values(s).reduce((a, v) => a + Math.round(v * 100), 0);
+  return { ...s, direct: (Math.round(kesif * 100) - digerleri) / 100, grand_total: kesif };
+}
+
+export default function ButceTaslaklari<L>({ veri, onayli, kesif, acikId, duzenler, onAc, onSil, onYeni }: {
+  veri: TaslakVerisi<L>; onayli: Ozet | null; kesif: number; acikId: string | null; duzenler: boolean;
   onAc: (t: Taslak<L>) => void; onSil: (t: Taslak<L>) => void; onYeni: () => void;
 }) {
   const sutunlar: { ad: string; s: Ozet; taslak?: Taslak<L> }[] = [
+    ...(onayli && onayli.grand_total > 0 && kesif > 0 ? [{ ad: "Keşif", s: kesifOzeti(kesif, onayli) }] : []),
     ...(onayli ? [{ ad: "Onaylı bütçe", s: onayli }] : []),
     ...veri.drafts.map((t) => ({ ad: t.name, s: t.summary, taslak: t })),
   ];
@@ -51,12 +66,15 @@ export default function ButceTaslaklari<L>({ veri, onayli, acikId, duzenler, onA
         <p className="px-4 py-3 text-sm text-beton-400">Henüz taslak yok. Tutarları girip aşağıdan “Taslak olarak kaydet” deyin.</p>
       ) : (
         <div className="overflow-x-auto">
+          {sutunlar.some((c) => c.ad === "Keşif") && (
+            <p className="px-4 pt-2 text-xs text-beton-500">Keşif sütunu: keşif bedeli, onaylı bütçenin grup oranlarına göre dağıtılmıştır.</p>
+          )}
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-beton-800 text-beton-200">
                 <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-beton-500">TL, KDV hariç</th>
                 {sutunlar.map((c) => (
-                  <th key={c.taslak?.id ?? "onayli"} className={`px-4 py-2 text-right font-semibold ${c.taslak && c.taslak.id === acikId ? "bg-emniyet-500/10" : ""}`}>
+                  <th key={c.taslak?.id ?? c.ad} className={`px-4 py-2 text-right font-semibold ${c.taslak && c.taslak.id === acikId ? "bg-emniyet-500/10" : ""}`}>
                     {c.ad}
                     {c.taslak && (
                       <div className="text-xs font-normal">
@@ -74,14 +92,14 @@ export default function ButceTaslaklari<L>({ veri, onayli, acikId, duzenler, onA
               {SATIRLAR.map(([ad, deger]) => (
                 <tr key={ad} className={`border-b border-beton-800 ${ad.includes("toplam") || ad.startsWith("Toplam") ? "font-semibold text-beton-100" : "text-beton-300"}`}>
                   <td className="px-4 py-1.5">{ad}</td>
-                  {sutunlar.map((c) => <td key={c.taslak?.id ?? "onayli"} className="px-4 py-1.5 text-right tabular-nums">{para(deger(c.s))}</td>)}
+                  {sutunlar.map((c) => <td key={c.taslak?.id ?? c.ad} className="px-4 py-1.5 text-right tabular-nums">{para(deger(c.s))}</td>)}
                 </tr>
               ))}
               {sozlesme != null && sozlesme > 0 && (
                 <tr className="font-semibold">
                   <td className="px-4 py-2 text-beton-100">Beklenen kâr (sözleşme − maliyet)</td>
                   {sutunlar.map((c) => (
-                    <td key={c.taslak?.id ?? "onayli"} className={`px-4 py-2 text-right tabular-nums ${kar(c.s) < 0 ? "text-red-500" : "text-green-600"}`}>
+                    <td key={c.taslak?.id ?? c.ad} className={`px-4 py-2 text-right tabular-nums ${kar(c.s) < 0 ? "text-red-500" : "text-green-600"}`}>
                       {para(kar(c.s))}
                       <div className="text-xs font-normal">%{((kar(c.s) / sozlesme) * 100).toFixed(1).replace(".", ",")}</div>
                     </td>
