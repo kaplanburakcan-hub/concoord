@@ -92,7 +92,7 @@ export default function ButceTaslaklari<L>({ veri, onayli, kesif, acikId, duzenl
               {SATIRLAR.map(([ad, deger]) => (
                 <tr key={ad} className={`border-b border-beton-800 ${ad.includes("toplam") || ad.startsWith("Toplam") ? "font-semibold text-beton-100" : "text-beton-300"}`}>
                   <td className="px-4 py-1.5">{ad}</td>
-                  {sutunlar.map((c) => <td key={c.taslak?.id ?? c.ad} className="px-4 py-1.5 text-right tabular-nums">{para(deger(c.s))}</td>)}
+                  {sutunlar.map((c) => <td key={c.taslak?.id ?? c.ad} className="px-4 py-1.5 text-right tabular-nums whitespace-nowrap">{para(deger(c.s))} TL</td>)}
                 </tr>
               ))}
               {sozlesme != null && sozlesme > 0 && (
@@ -100,7 +100,7 @@ export default function ButceTaslaklari<L>({ veri, onayli, kesif, acikId, duzenl
                   <td className="px-4 py-2 text-beton-100">Beklenen kâr (sözleşme − maliyet)</td>
                   {sutunlar.map((c) => (
                     <td key={c.taslak?.id ?? c.ad} className={`px-4 py-2 text-right tabular-nums ${kar(c.s) < 0 ? "text-red-500" : "text-green-600"}`}>
-                      {para(kar(c.s))}
+                      {para(kar(c.s))} TL
                       <div className="text-xs font-normal">%{((kar(c.s) / sozlesme) * 100).toFixed(1).replace(".", ",")}</div>
                     </td>
                   ))}
