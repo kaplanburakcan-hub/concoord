@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api/client";
+import NormExcelYukle from "./NormExcelYukle";
 
 // Verimlilik Normları — firma çapında referans veri: kullanıcının kendi
 // normları (düzenlenebilir), yüklenen firma verisi, ÇŞB / NAVFAC kütüphanesi
@@ -166,9 +167,10 @@ export default function VerimlilikNormlariPage() {
             <option value="">Tüm kaynaklar</option>
             {Object.entries(SOURCE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
+          <NormExcelYukle onYuklendi={loadNorms} />
           <button
             onClick={() => { setForm(emptyForm); setFormErr(null); }}
-            className="ml-auto rounded-md bg-emniyet-500 hover:bg-emniyet-600 text-white-solid font-semibold px-3 py-1.5 text-xs"
+            className="rounded-md bg-emniyet-500 hover:bg-emniyet-600 text-white-solid font-semibold px-3 py-1.5 text-xs"
           >
             + Kendi Normumu Ekle
           </button>

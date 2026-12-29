@@ -29,6 +29,16 @@ func readNorm(w http.ResponseWriter, r *http.Request) (normReq, bool) {
 		httpx.ValidationFailed(w, r, map[string]string{"body": "istek çözümlenemedi"})
 		return req, false
 	}
+	if errs := req.check(); len(errs) > 0 {
+		httpx.ValidationFailed(w, r, errs)
+		return req, false
+	}
+	return req, true
+}
+
+// check — alanları kırpar, varsayılanı uygular ve hataları döner. Keşif
+// tanımları uzun olabildiği için ad sınırı 2000 bayttır.
+func (req *normReq) check() map[string]string {
 	req.Kategori = strings.TrimSpace(req.Kategori)
 	req.Imalat = strings.TrimSpace(req.Imalat)
 	req.Birim = strings.TrimSpace(req.Birim)
@@ -37,8 +47,8 @@ func readNorm(w http.ResponseWriter, r *http.Request) (normReq, bool) {
 		req.Kategori = "KENDİ NORMLARIM"
 	}
 	errs := map[string]string{}
-	if req.Imalat == "" || len(req.Imalat) > 300 {
-		errs["imalat_aciklamasi"] = "imalat açıklaması zorunlu (en çok 300 karakter)"
+	if req.Imalat == "" || len(req.Imalat) > 2000 {
+		errs["imalat_aciklamasi"] = "imalat açıklaması zorunlu (en çok 2000 karakter)"
 	}
 	if req.Birim == "" || len(req.Birim) > 20 {
 		errs["birim"] = "birim zorunlu"
@@ -46,11 +56,7 @@ func readNorm(w http.ResponseWriter, r *http.Request) (normReq, bool) {
 	if !(req.AdamSaat > 0 && req.AdamSaat <= 100000) {
 		errs["ortalama_adam_saat"] = "birim adam-saat sıfırdan büyük olmalı"
 	}
-	if len(errs) > 0 {
-		httpx.ValidationFailed(w, r, errs)
-		return req, false
-	}
-	return req, true
+	return errs
 }
 
 // POST /manhour/norms

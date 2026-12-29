@@ -653,6 +653,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			pr.With(mw.RequirePermission("reports.view")).Get("/manhour/poz-norms", manhourH.SearchPozNorms)
 			// Kullanıcının kendi normları; hazır kayıtlar değiştirilemez.
 			pr.With(mw.RequirePermission("schedule.edit")).Post("/manhour/norms", manhourH.CreateNorm)
+			pr.With(mw.RequirePermission("schedule.edit")).Post("/manhour/norms/bulk", manhourH.BulkNorms)
 			pr.With(mw.RequirePermission("schedule.edit")).Put("/manhour/norms/{id}", manhourH.UpdateNorm)
 			pr.With(mw.RequirePermission("schedule.edit")).Delete("/manhour/norms/{id}", manhourH.DeleteNorm)
 
