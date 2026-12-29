@@ -116,16 +116,21 @@ func TestBuildSurveyPlan_BosGirdiBosSonucVerir(t *testing.T) {
 	}
 }
 
-func TestImalatKalemiMi_BedelKalemleriDisarıda(t *testing.T) {
-	cases := map[string]bool{
-		"Boru montaj malzemesi bedeli":                 false,
-		"Bina içinde vidalı boru montaj malzemesi BEDELİ": false,
-		"Beton C30 dökülmesi":                          true,
-		"Bütün tesisatın devreye alınması":             true,
+func TestImalatKalemiMi_BedelVeYuzdeKalemleriDisarida(t *testing.T) {
+	cases := []struct {
+		tanim, birim string
+		want         bool
+	}{
+		{"Boru montaj malzemesi bedeli", "%", false},
+		{"Bina içinde vidalı boru montaj malzemesi BEDELİ", "adet", false},
+		{"Yüzde kalem", " % ", false},
+		{"Beton C30 dökülmesi", "m³", true},
+		{"Bütün tesisatın devreye alınması", "Set", true},
+		{"Bina Yönetim Sistemi Yazılımı", "AD", true},
 	}
-	for tanim, want := range cases {
-		if got := imalatKalemiMi(tanim); got != want {
-			t.Errorf("imalatKalemiMi(%q) = %v, want %v", tanim, got, want)
+	for _, c := range cases {
+		if got := imalatKalemiMi(c.tanim, c.birim); got != c.want {
+			t.Errorf("imalatKalemiMi(%q, %q) = %v, want %v", c.tanim, c.birim, got, c.want)
 		}
 	}
 }

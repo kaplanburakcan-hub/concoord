@@ -45,6 +45,7 @@ type SurveyItem struct {
 	ID         uuid.UUID
 	Kategori   string
 	Tanim      string
+	Birim      string
 	Sira       int
 	Miktar     float64
 	BirimFiyat float64
@@ -111,16 +112,24 @@ func BuildSurveyPlan(items []SurveyItem) []PlannedCategory {
 }
 
 // imalatKalemiMi — keşif kaleminin iş programına (WBS) girip girmeyeceğini
-// belirler. "... bedeli" ile biten kalemler (ör. "boru montaj malzemesi
-// bedeli") imalat değil bedel/ödeme satırıdır; WBS'e ve norm listesine
-// alınmaz. Eşleşme büyük/küçük harf duyarsızdır.
-func imalatKalemiMi(tanim string) bool {
+// belirler. İki durumda imalat sayılmaz:
+//   - adında "bedel" geçen kalemler (ör. "boru montaj malzemesi bedeli")
+//     bedel/ödeme satırıdır;
+//   - birimi "%" olan kalemler, yüzde olarak zaten önceki kalemlerin
+//     imalatına dahil alınır.
+//
+// Bu kalemler WBS'e ve norm listesine alınmaz. Eşleşme büyük/küçük harf
+// duyarsızdır.
+func imalatKalemiMi(tanim, birim string) bool {
+	if strings.TrimSpace(birim) == "%" {
+		return false
+	}
 	return !strings.Contains(strings.ToLower(tanim), "bedel")
 }
 
 func (h *Handler) loadSurveyItems(ctx context.Context, projectID uuid.UUID) ([]SurveyItem, error) {
 	rows, err := h.pool.Query(ctx, `
-		SELECT id, kategori, tanim, sira, miktar::float8, birim_fiyat::float8,
+		SELECT id, kategori, tanim, birim, sira, miktar::float8, birim_fiyat::float8,
 		       COALESCE(work_item_id, (SELECT a.work_item_id FROM survey_assignments a
 		         WHERE a.survey_item_id = psi.id AND a.component = 'iscilik'))
 		FROM project_survey_items psi WHERE project_id=$1`, projectID)
@@ -131,10 +140,10 @@ func (h *Handler) loadSurveyItems(ctx context.Context, projectID uuid.UUID) ([]S
 	out := []SurveyItem{}
 	for rows.Next() {
 		var it SurveyItem
-		if err := rows.Scan(&it.ID, &it.Kategori, &it.Tanim, &it.Sira, &it.Miktar, &it.BirimFiyat, &it.WorkItemID); err != nil {
+		if err := rows.Scan(&it.ID, &it.Kategori, &it.Tanim, &it.Birim, &it.Sira, &it.Miktar, &it.BirimFiyat, &it.WorkItemID); err != nil {
 			return nil, err
 		}
-		if !imalatKalemiMi(it.Tanim) {
+		if !imalatKalemiMi(it.Tanim, it.Birim) {
 			continue
 		}
 		out = append(out, it)
