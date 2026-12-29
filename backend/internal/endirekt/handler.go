@@ -52,6 +52,10 @@ type Kalem struct {
 	KiraGideri float64 `json:"kira_gideri"`
 	// FaturaGideri: Gerceklesen içindeki sipariş faturaları.
 	FaturaGideri float64 `json:"fatura_gideri"`
+	// HakedisGideri: Gerceklesen içindeki kesinleşen taşeron hakedişleri.
+	HakedisGideri float64 `json:"hakedis_gideri"`
+	// Taseron: kaleme atanmış taşeron adları.
+	Taseron string `json:"taseron"`
 }
 
 type Gider struct {
@@ -172,7 +176,8 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		       COALESCE((SELECT sum(g.tutar) FROM endirekt_giderleri g WHERE g.kalem_id=k.id),0)::float8,
 		       0::float8, 0::float8,
 		       COALESCE((SELECT sum(f.tutar) FROM po_faturalari f JOIN purchase_orders o ON o.id=f.po_id
-		                 WHERE o.endirekt_kalem_id=k.id AND o.deleted_at IS NULL),0)::float8
+		                 WHERE o.endirekt_kalem_id=k.id AND o.deleted_at IS NULL),0)::float8,
+		       `+hakedisToplamSQL+`, `+taseronAdlariSQL+`
 		FROM endirekt_kalemleri k
 		WHERE k.project_id=$1 ORDER BY k.sira, k.created_at, k.ad`, pid, sure.Ay)
 	if err != nil {
@@ -218,7 +223,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		id := list[i].ID
 		list[i].MaasGideri = math.Round(maas[id]*100) / 100
 		list[i].KiraGideri = math.Round(kiralar[id]*100) / 100
-		list[i].Gerceklesen = math.Round((list[i].Gerceklesen+list[i].FaturaGideri+maas[id]+kiralar[id])*100) / 100
+		list[i].Gerceklesen = math.Round((list[i].Gerceklesen+list[i].FaturaGideri+list[i].HakedisGideri+maas[id]+kiralar[id])*100) / 100
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"kategoriler": Kategoriler, "kalemler": list, "is_suresi": sure,
 		"baglanmamis_maas": math.Round(baglanmamis*100) / 100,
@@ -371,6 +376,13 @@ func (h *Handler) DeleteKalem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := h.yaz(r.Context(), "endirekt_kalemleri", id.String(), audit.ActionDelete, nil, func(tx pgx.Tx) error {
+		// Pozu sözleşme ekranından silinmiş, hakedişe girmemiş atamalar silmeyi engellemesin.
+		if _, err := tx.Exec(r.Context(), `
+			DELETE FROM endirekt_taseron t USING work_items w
+			WHERE t.kalem_id=$1 AND w.id=t.work_item_id AND w.deleted_at IS NOT NULL
+			  AND NOT EXISTS (SELECT 1 FROM progress_payment_items i WHERE i.work_item_id=w.id)`, id); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(r.Context(), `DELETE FROM endirekt_kalemleri WHERE id=$1 AND project_id=$2`, id, pid)
 		if err == nil && tag.RowsAffected() == 0 {
 			return pgx.ErrNoRows
@@ -381,7 +393,7 @@ func (h *Handler) DeleteKalem(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, pgx.ErrNoRows):
 		yok(w, r, "Kalem")
 	case sqlState(err) == "23503":
-		httpx.Error(w, r, http.StatusConflict, httpx.CodeConflict, "Bu kaleme gider girilmiş; önce giderleri silin.", nil)
+		httpx.Error(w, r, http.StatusConflict, httpx.CodeConflict, "Bu kaleme gider girilmiş ya da taşeron atanmış; önce onları kaldırın.", nil)
 	case err != nil:
 		httpx.Internal(w, r)
 	default:
@@ -434,7 +446,13 @@ func (h *Handler) ListGiderler(w http.ResponseWriter, r *http.Request) {
 	if faturalar == nil {
 		faturalar = []SiparisFaturasi{}
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"giderler": list, "faturalar": faturalar})
+	atamalar, hakedisler, err := h.taseronlar(r.Context(), pid, id)
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"giderler": list, "faturalar": faturalar,
+		"taseronlar": atamalar, "hakedisler": hakedisler})
 }
 
 type giderReq struct {

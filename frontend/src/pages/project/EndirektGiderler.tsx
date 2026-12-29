@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import MoneyInput from "../../components/MoneyInput";
 import { trToNumber } from "../../lib/money";
-import { hataMetni, inp, para } from "./EndirektPage";
+import { hataMetni, inp, para, type Kalem } from "./EndirektPage";
+import EndirektTaseron, { type HakedisSatiri, type TaseronAtamasi } from "./EndirektTaseron";
 
 // Bir kalemin gerçekleşen giderleri.
 
@@ -12,9 +13,11 @@ type SiparisFaturasi = { po_id: string; po_no: string; tedarikci: string; fatura
 const trTarih = (s: string) => (s ? s.split("-").reverse().join(".") : "—");
 const bos = () => ({ tarih: new Date().toLocaleDateString("sv-SE"), tutar: "", tedarikci: "", fatura_no: "", aciklama: "", odeme_tarihi: "" });
 
-export default function EndirektGiderler({ projectId, kalemId, duzenler, onDegisti }: {
-  projectId: string; kalemId: string; duzenler: boolean; onDegisti: () => Promise<void>;
+export default function EndirektGiderler({ projectId, kalem, duzenler, onDegisti }: {
+  projectId: string; kalem: Kalem; duzenler: boolean; onDegisti: () => Promise<void>;
 }) {
+  const kalemId = kalem.id;
+  const [taseron, setTaseron] = useState<{ atamalar: TaseronAtamasi[]; hakedisler: HakedisSatiri[] }>({ atamalar: [], hakedisler: [] });
   const [liste, setListe] = useState<Gider[] | null>(null);
   const [f, setF] = useState(bos);
   const [siparis, setSiparis] = useState<SiparisFaturasi[]>([]);
@@ -23,8 +26,8 @@ export default function EndirektGiderler({ projectId, kalemId, duzenler, onDegis
   const base = `/projects/${projectId}/endirekt`;
 
   const yukle = useCallback(() =>
-    api<{ giderler: Gider[]; faturalar: SiparisFaturasi[] }>(`${base}/kalemler/${kalemId}/giderler`, { projectId })
-      .then((r) => { setListe(r.giderler); setSiparis(r.faturalar); }).catch((e) => setErr(hataMetni(e))), [base, kalemId, projectId]);
+    api<{ giderler: Gider[]; faturalar: SiparisFaturasi[]; taseronlar: TaseronAtamasi[]; hakedisler: HakedisSatiri[] }>(`${base}/kalemler/${kalemId}/giderler`, { projectId })
+      .then((r) => { setListe(r.giderler); setSiparis(r.faturalar); setTaseron({ atamalar: r.taseronlar, hakedisler: r.hakedisler }); }).catch((e) => setErr(hataMetni(e))), [base, kalemId, projectId]);
   useEffect(() => { yukle(); }, [yukle]);
 
   async function calistir(is: () => Promise<unknown>) {
@@ -63,7 +66,7 @@ export default function EndirektGiderler({ projectId, kalemId, duzenler, onDegis
           ))}
         </ul>
       )}
-      {liste && liste.length === 0 && siparis.length === 0 && <p className="text-xs text-beton-400">Bu kaleme henüz gider girilmedi.</p>}
+      {liste && liste.length === 0 && siparis.length === 0 && taseron.hakedisler.length === 0 && <p className="text-xs text-beton-400">Bu kaleme henüz gider girilmedi.</p>}
       {liste && liste.length > 0 && (
         <table className="w-full text-xs">
           <thead>
@@ -103,6 +106,7 @@ export default function EndirektGiderler({ projectId, kalemId, duzenler, onDegis
           <span className="w-full text-xs text-beton-500">Ödeme tarihi girilirse tutar nakit akışa çıkış olarak yazılır. Aynı ödemeyi kasa fişi ya da sabit gider olarak da girmeyin.</span>
         </form>
       )}
+      <EndirektTaseron projectId={projectId} kalem={kalem} atamalar={taseron.atamalar} hakedisler={taseron.hakedisler} calistir={calistir} busy={busy} />
       {err && <p className="text-xs text-red-400">{err}</p>}
     </div>
   );

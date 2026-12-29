@@ -16,6 +16,7 @@ export type Kalem = {
   id: string; kategori: string; bolum: string; ad: string; birim: string;
   miktar: number | null; sure: number | null; is_suresince: boolean; birim_fiyat: number | null;
   planlanan: number; gerceklesen: number; maas_gideri?: number; kira_gideri?: number; fatura_gideri?: number;
+  hakedis_gideri?: number; taseron?: string;
 };
 
 export const inp = "rounded-md border border-beton-800 bg-beton-950 px-2 py-1 text-sm text-beton-200 outline-none focus:border-emniyet-500";
@@ -248,6 +249,7 @@ function KalemSatiri({ k, pid, duzenler, istek, yukle, fiyatAdi, isAy }: {
           ) : (
             <span className="text-beton-200">{k.ad}</span>
           )}
+          {k.taseron && <div className="text-[11px] text-beton-500">Taşeron: {k.taseron}</div>}
         </td>
         <td className="whitespace-nowrap px-3 text-left text-beton-400">{k.birim}</td>
         <td className="px-2 text-right">{miktarSorulmaz ? <span className="text-beton-500">—</span> : sayiKutusu(miktar, setMiktar, "miktar")}</td>
@@ -274,11 +276,12 @@ function KalemSatiri({ k, pid, duzenler, istek, yukle, fiyatAdi, isAy }: {
           {para(k.gerceklesen)} TL
           {!!k.maas_gideri && <div className="text-[11px] text-beton-500">{para(k.maas_gideri)} maaş</div>}
           {!!k.fatura_gideri && <div className="text-[11px] text-beton-500">{para(k.fatura_gideri)} sipariş faturası</div>}
+          {!!k.hakedis_gideri && <div className="text-[11px] text-beton-500">{para(k.hakedis_gideri)} taşeron hakedişi</div>}
           {!!k.kira_gideri && <div className="text-[11px] text-beton-500">{para(k.kira_gideri)} kira</div>}
         </td>
         <td className="whitespace-nowrap py-1 pl-1 pr-3 text-right text-xs leading-5">
           <button type="button" onClick={() => setGiderAcik(!giderAcik)} className="text-emniyet-400 hover:underline">
-            {duzenler ? "Gider" : "Giderler"}
+            {duzenler ? "Gider / Taşeron" : "Giderler"}
           </button>
           {duzenler && (
             <button type="button" className="block w-full text-right text-red-400 hover:underline"
@@ -289,7 +292,7 @@ function KalemSatiri({ k, pid, duzenler, istek, yukle, fiyatAdi, isAy }: {
       {giderAcik && (
         <tr>
           <td colSpan={8} className="bg-beton-950/40 px-4 py-3">
-            <EndirektGiderler projectId={pid} kalemId={k.id} duzenler={duzenler} onDegisti={yukle} />
+            <EndirektGiderler projectId={pid} kalem={k} duzenler={duzenler} onDegisti={yukle} />
           </td>
         </tr>
       )}

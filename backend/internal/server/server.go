@@ -307,6 +307,8 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			pr.With(mw.RequirePermission("budget.view")).Get("/projects/{projectID}/endirekt/kalemler/{id}/giderler", endirektH.ListGiderler)
 			pr.With(mw.RequirePermission("budget.edit")).Post("/projects/{projectID}/endirekt/kalemler/{id}/giderler", endirektH.CreateGider)
 			pr.With(mw.RequirePermission("budget.edit")).Delete("/projects/{projectID}/endirekt/giderler/{giderID}", endirektH.DeleteGider)
+			pr.With(mw.RequirePermission("contracts.upload")).Post("/projects/{projectID}/endirekt/kalemler/{id}/taseron", endirektH.AtaTaseron)
+			pr.With(mw.RequirePermission("contracts.upload")).Delete("/projects/{projectID}/endirekt/taseron-atamalari/{atamaID}", endirektH.KaldirTaseron)
 			pr.With(mw.RequirePermission("budget.edit")).Get("/projects/{projectID}/endirekt/maaslar", endirektH.Maaslar)
 			pr.With(mw.RequirePermission("budget.edit")).Put("/projects/{projectID}/endirekt/maaslar/{personelID}", endirektH.SaveMaas)
 			pr.With(mw.RequirePermission("budget.edit")).Put("/projects/{projectID}/endirekt/katsayi", endirektH.SaveKatsayi)
