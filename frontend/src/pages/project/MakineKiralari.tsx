@@ -1,7 +1,8 @@
-// Projeye atanmış kiralık makineler: endirekt kalem, kira anlaşması ve
-// faturalar. Maliyet sunucuda hesaplanıp kalemin "Gerçekleşen"ine eklenir.
+// Projeye atanmış kiralık makineler: gider yeri (direkt disiplin ya da endirekt
+// kalem), kira anlaşması ve faturalar. Maliyet sunucuda hesaplanır.
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api/client";
+import DirektSecenekleri from "../../components/DirektSecenekleri";
 import MoneyInput from "../../components/MoneyInput";
 import { amountToInput, trToNumber } from "../../lib/money";
 import { hataMetni, inp, para, type Kalem } from "./EndirektPage";
@@ -18,7 +19,7 @@ const bugun = () => new Date().toLocaleDateString("sv-SE");
 const kucuk = (s: string) => s.toLocaleLowerCase("tr-TR").trim();
 const dugme = "rounded-md bg-emniyet-500 px-2 py-1 text-xs font-medium text-white-solid disabled:opacity-50";
 
-export default function MakineKiralari({ pid, kalemler, onDegisti }: { pid: string; kalemler: Kalem[]; onDegisti: () => void }) {
+export default function MakineKiralari({ pid, kalemler, disiplinler, onDegisti }: { pid: string; kalemler: Kalem[]; disiplinler: string[]; onDegisti: () => void }) {
   const [acik, setAcik] = useState(false);
   const [liste, setListe] = useState<Satir[]>([]);
   const [err, setErr] = useState<string | null>(null);
@@ -54,7 +55,7 @@ export default function MakineKiralari({ pid, kalemler, onDegisti }: { pid: stri
       <button type="button" aria-expanded={acik} onClick={() => setAcik(!acik)}
         className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left">
         <span className="flex-1 text-sm font-semibold text-beton-200">{acik ? "▾" : "▸"} Makine kiraları
-          <span className="ml-2 text-xs font-normal text-beton-500">{liste.length} kiralık makine · gerçekleşene otomatik işler</span>
+          <span className="ml-2 text-xs font-normal text-beton-500">{liste.length} kiralık makine · direkt ya da endirekt gidere otomatik işler</span>
         </span>
         <span className="text-xs text-beton-400">Bugüne kadar <b className="tabular-nums text-beton-100">{para(toplam)} TL</b></span>
       </button>
@@ -70,14 +71,14 @@ export default function MakineKiralari({ pid, kalemler, onDegisti }: { pid: stri
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-beton-800 text-xs uppercase tracking-wide text-beton-500 whitespace-nowrap">
-                    {["Makine", "Kira dönemi", "Endirekt kalem", "Anlaşma", "Ücret (TL)", "Geçerlilik", "Bugüne kadar (TL)"].map((b, i) => (
+                    {["Makine", "Kira dönemi", "Gider yeri", "Anlaşma", "Ücret (TL)", "Geçerlilik", "Bugüne kadar (TL)"].map((b, i) => (
                       <th key={b} className={`px-3 py-2 font-medium ${i === 4 || i === 6 ? "text-right" : "text-left"}`}>{b}</th>
                     ))}
                   </tr>
                 </thead>
                 {liste.map((m) => (
                   <KiraSatiri key={`${m.atama_id}:${m.kalem_id}:${m.ucret}:${m.ucret_tipi}:${m.gecerli_tarih}:${m.baslangic}:${m.bitis}`}
-                    m={m} kalemler={makineKalemleri} istek={istek} />
+                    m={m} kalemler={makineKalemleri} disiplinler={disiplinler} istek={istek} />
                 ))}
               </table>
             </div>
@@ -92,7 +93,7 @@ export default function MakineKiralari({ pid, kalemler, onDegisti }: { pid: stri
   );
 }
 
-function KiraSatiri({ m, kalemler, istek }: { m: Satir; kalemler: Kalem[]; istek: Istek }) {
+function KiraSatiri({ m, kalemler, disiplinler, istek }: { m: Satir; kalemler: Kalem[]; disiplinler: string[]; istek: Istek }) {
   // Kalem seçilmemişse adı makine adında geçen kalem önerilir (en uzun eşleşme).
   const oneri = m.kalem_id || [...kalemler].sort((a, b) => b.ad.length - a.ad.length)
     .find((k) => kucuk(m.ad).includes(kucuk(k.ad)))?.id || "";
@@ -132,8 +133,9 @@ function KiraSatiri({ m, kalemler, istek }: { m: Satir; kalemler: Kalem[]; istek
           <input type="date" className={inp + " block"} aria-label={`${m.ad} kira bitişi`} value={bit} onChange={(e) => setBit(e.target.value)} />
         </td>
         <td className="px-3">
-          <select className={inp + " w-52"} aria-label={`${m.ad} endirekt kalem`} value={kalem} onChange={(e) => setKalem(e.target.value)}>
+          <select className={inp + " w-52"} aria-label={`${m.ad} gider yeri`} value={kalem} onChange={(e) => setKalem(e.target.value)}>
             <option value="">Seçilmedi</option>
+            <DirektSecenekleri disiplinler={disiplinler} />
             {kalemler.map((k) => <option key={k.id} value={k.id}>{k.bolum ? `${k.bolum} · ` : ""}{k.ad}</option>)}
           </select>
         </td>

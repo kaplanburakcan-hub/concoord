@@ -131,7 +131,7 @@ func (h *Handler) kiralar(ctx context.Context, pid uuid.UUID, bugun time.Time) (
 		SELECT m.id::text, e.ad, e.tip, COALESCE(e.plaka,''), COALESCE(e.tedarikci,''),
 		       COALESCE(m.kira_baslangic, m.teslim_alindi_tarihi, m.is_basi_tarihi, m.atanma_tarihi),
 		       COALESCE(m.kira_bitis, m.ayrilma_tarihi),
-		       COALESCE(m.endirekt_kalem_id::text,''), COALESCE(e.gunluk_ucret,0)::float8
+		       COALESCE(m.endirekt_kalem_id::text, 'direkt:'||m.direkt_disiplin, ''), COALESCE(e.gunluk_ucret,0)::float8
 		FROM project_machines m JOIN company_equipment e ON e.id=m.company_equipment_id
 		WHERE m.project_id=$1 AND e.sahiplik='kiralik'
 		ORDER BY m.ayrilma_tarihi IS NOT NULL, e.ad, m.atanma_tarihi`, pid)
@@ -223,13 +223,9 @@ func (h *Handler) SaveKira(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := map[string]string{}
-	var kalem *uuid.UUID
-	if k.KalemID != "" {
-		u, err := uuid.Parse(k.KalemID)
-		if err != nil {
-			f["kalem_id"] = "geçersiz kalem"
-		}
-		kalem = &u
+	kalem, disiplin, gecerli := GiderYeri(k.KalemID)
+	if !gecerli {
+		f["kalem_id"] = "geçersiz kalem"
 	}
 	if k.Baslangic != "" && !tarihMi(k.Baslangic) {
 		f["baslangic"] = "geçerli bir tarih girin"
@@ -260,11 +256,11 @@ func (h *Handler) SaveKira(w http.ResponseWriter, r *http.Request) {
 		map[string]interface{}{"kalem_id": k.KalemID, "tip": k.Tip, "ucret": k.Ucret, "bitis": k.Bitis},
 		func(tx pgx.Tx) error {
 			tag, err := tx.Exec(r.Context(), `
-				UPDATE project_machines SET endirekt_kalem_id=$3,
+				UPDATE project_machines SET endirekt_kalem_id=$3, direkt_disiplin=$6,
 				       kira_baslangic=NULLIF($4,'')::date, kira_bitis=NULLIF($5,'')::date
 				WHERE id=$1 AND project_id=$2
 				  AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM endirekt_kalemleri WHERE id=$3 AND project_id=$2))`,
-				id, pid, kalem, k.Baslangic, k.Bitis)
+				id, pid, kalem, k.Baslangic, k.Bitis, disiplin)
 			if err != nil {
 				return err
 			}

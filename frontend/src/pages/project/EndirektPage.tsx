@@ -38,6 +38,7 @@ export default function EndirektPage() {
   const pid = current?.id;
   const duzenler = can("budget.edit");
   const [kategoriler, setKategoriler] = useState<Kategori[]>([]);
+  const [disiplinler, setDisiplinler] = useState<string[]>([]);
   const [kalemler, setKalemler] = useState<Kalem[]>([]);
   const [isSuresi, setIsSuresi] = useState<IsSuresi | null>(null);
   const [baglanmamis, setBaglanmamis] = useState(0);
@@ -52,8 +53,9 @@ export default function EndirektPage() {
   const yukle = useCallback(async () => {
     if (!pid) return;
     try {
-      const r = await api<{ kategoriler: Kategori[]; kalemler: Kalem[]; is_suresi?: IsSuresi; baglanmamis_maas?: number; baglanmamis_kira?: number }>(`/projects/${pid}/endirekt`, { projectId: pid });
+      const r = await api<{ kategoriler: Kategori[]; kalemler: Kalem[]; is_suresi?: IsSuresi; baglanmamis_maas?: number; baglanmamis_kira?: number; disiplinler?: string[] }>(`/projects/${pid}/endirekt`, { projectId: pid });
       setKategoriler(r.kategoriler);
+      setDisiplinler(r.disiplinler ?? []);
       setKalemler(r.kalemler);
       setIsSuresi(r.is_suresi ?? null);
       setBaglanmamis(r.baglanmamis_maas ?? 0);
@@ -133,16 +135,16 @@ export default function EndirektPage() {
         </p>
       )}
 
-      {duzenler && <PersonelMaaslari key={`maas-${pid}`} pid={pid} kalemler={kalemler} onDegisti={yukle} />}
-      {duzenler && <MakineKiralari key={`kira-${pid}`} pid={pid} kalemler={kalemler} onDegisti={yukle} />}
+      {duzenler && <PersonelMaaslari key={`maas-${pid}`} pid={pid} kalemler={kalemler} disiplinler={disiplinler} onDegisti={yukle} />}
+      {duzenler && <MakineKiralari key={`kira-${pid}`} pid={pid} kalemler={kalemler} disiplinler={disiplinler} onDegisti={yukle} />}
       {baglanmamisKira > 0 && (
         <p className="text-sm text-amber-400">
-          {para(baglanmamisKira)} TL makine kirası hiçbir endirekt kaleme bağlı değil; toplamlara dahil edilmedi.
+          {para(baglanmamisKira)} TL makine kirasının gider yeri seçilmemiş; toplamlara dahil edilmedi.
         </p>
       )}
       {baglanmamis > 0 && (
         <p className="text-sm text-amber-400">
-          {para(baglanmamis)} TL maaş gideri hiçbir endirekt kaleme bağlı değil; toplamlara dahil edilmedi.
+          {para(baglanmamis)} TL maaş giderinin yeri seçilmemiş; toplamlara dahil edilmedi.
         </p>
       )}
 

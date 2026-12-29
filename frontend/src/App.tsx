@@ -36,6 +36,7 @@ import PurchaseOrderDetailPage from "./pages/procurement/PurchaseOrderDetailPage
 import NotificationPrefsPage from "./pages/notifications/NotificationPrefsPage";
 import FindingsPage from "./pages/ohs/FindingsPage";
 import EndirektPage from "./pages/project/EndirektPage";
+import DirektPage from "./pages/project/DirektPage";
 import UygunlukPage from "./pages/ohs/UygunlukPage";
 import InspectionsPage from "./pages/ohs/InspectionsPage";
 import InspectionFormPage from "./pages/ohs/InspectionFormPage";
@@ -428,6 +429,7 @@ export default function App() {
                       <Route path="/proje/uygunsuzluklar" element={<RequirePerm perm="ncr.view"><UygunsuzluklarPage /></RequirePerm>} />
                       <Route path="/proje/sure-uzatimi" element={<RequirePerm perm="claims.view"><SureUzatimPage /></RequirePerm>} />
                       <Route path="/proje/maliyet-kodlari" element={<RequirePerm perm="budget.view"><MaliyetKodlariPage /></RequirePerm>} />
+                      <Route path="/proje/direkt" element={<RequirePerm perm="budget.view"><DirektPage /></RequirePerm>} />
                       <Route path="/proje/endirekt" element={<RequirePerm perm="budget.view"><EndirektPage /></RequirePerm>} />
                       <Route path="/proje/riskler" element={<RequirePerm perm="risks.view"><RisklerPage /></RequirePerm>} />
                       <Route path="/proje/bilgi" element={<RequirePerm perm="projects.view"><ProjeBilgileriYonlendir /></RequirePerm>} />

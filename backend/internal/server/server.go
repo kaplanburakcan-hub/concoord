@@ -301,6 +301,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			// Proje bütçesi: başlangıç (0) ve revizyonlar; her kayıt tam snapshot.
 			// Endirekt giderler (maaşlar dahil olduğundan bütçe izinleriyle).
 			pr.With(mw.RequirePermission("budget.view")).Get("/projects/{projectID}/endirekt", endirektH.List)
+			pr.With(mw.RequirePermission("budget.view")).Get("/projects/{projectID}/direkt", endirektH.Direkt)
 			pr.With(mw.RequirePermission("budget.edit")).Post("/projects/{projectID}/endirekt/sablon", endirektH.Sablon)
 			pr.With(mw.RequirePermission("budget.edit")).Post("/projects/{projectID}/endirekt/kalemler", endirektH.SaveKalem)
 			pr.With(mw.RequirePermission("budget.edit")).Delete("/projects/{projectID}/endirekt/kalemler/{id}", endirektH.DeleteKalem)

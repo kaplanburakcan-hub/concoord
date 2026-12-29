@@ -310,7 +310,7 @@ export default function PurchaseOrderDetailPage() {
         )}
       </div>
 
-      <POFaturalari key={po.id} pid={current.id} poId={po.id} kalemId={po.endirekt_kalem_id ?? ""}
+      <POFaturalari key={po.id} pid={current.id} poId={po.id} giderYeri={po.gider_yeri ?? ""}
         siparisTutari={po.currency === "TRY" ? po.amount : undefined} duzenler={can("procurement.manage_po")} onDegisti={load} />
 
       <h2 className="font-display text-sm font-bold uppercase tracking-wide text-beton-100">Ödeme Planı</h2>

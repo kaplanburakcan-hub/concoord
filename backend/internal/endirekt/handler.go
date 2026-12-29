@@ -225,7 +225,12 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		list[i].KiraGideri = math.Round(kiralar[id]*100) / 100
 		list[i].Gerceklesen = math.Round((list[i].Gerceklesen+list[i].FaturaGideri+list[i].HakedisGideri+maas[id]+kiralar[id])*100) / 100
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"kategoriler": Kategoriler, "kalemler": list, "is_suresi": sure,
+	disiplinler, err := Disiplinler(r.Context(), h.pool, pid)
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"disiplinler": disiplinler, "kategoriler": Kategoriler, "kalemler": list, "is_suresi": sure,
 		"baglanmamis_maas": math.Round(baglanmamis*100) / 100,
 		"baglanmamis_kira": math.Round(baglanmamisKira*100) / 100})
 }

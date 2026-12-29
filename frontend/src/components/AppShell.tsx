@@ -68,6 +68,7 @@ const GROUPS: NavGroup[] = [
       { to: "/proje/paydaslar", label: "Proje Paydaşları", perm: "projects.view", icon: I.kullanici },
       { to: "/proje/kesif", label: "Proje Keşfi", perm: "projects.view", icon: I.dok },
       { to: "/proje/butce", label: "Proje Bütçesi", perm: "budget.view_summary", icon: I.dok },
+      { to: "/proje/direkt", label: "Direkt Giderler", perm: "budget.view", icon: I.dok },
       { to: "/proje/endirekt", label: "Endirekt Giderler", perm: "budget.view", icon: I.dok },
       { to: "/proje/ana-sozlesme", label: "Ana Sözleşme", perm: "projects.view", icon: I.sozlesme },
       { to: "/malzeme-onaylari", label: "Malzeme Onayları", perm: "material_approvals.view", icon: I.malzeme },
@@ -396,7 +397,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
               levha (bkz. Dashboard.tsx / ProjectSummaryPage.tsx) — diğer tüm
               sayfalardaki max-w-6xl okunabilirlik sınırı burada gereksiz yere
               boşluk bırakıyordu, bu yüzden bu iki sayfada kaldırıldı. */}
-          <div className={((pathname === "/" || pathname === "/proje/ozet" || pathname === "/proje/butce" || pathname === "/proje/endirekt" || pathname === "/proje/kesif") ? "max-w-[1600px]" : "max-w-6xl") + " w-full mx-auto px-6 py-8"}>
+          <div className={((pathname === "/" || pathname === "/proje/ozet" || pathname === "/proje/butce" || pathname === "/proje/endirekt" || pathname === "/proje/direkt" || pathname === "/proje/kesif") ? "max-w-[1600px]" : "max-w-6xl") + " w-full mx-auto px-6 py-8"}>
             {children}
           </div>
         </main>

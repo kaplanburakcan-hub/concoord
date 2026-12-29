@@ -1,7 +1,8 @@
-// Yüklenicinin kendi personelinin brüt maaşı ve bağlı olduğu endirekt kalem.
-// Tahakkuk sunucuda hesaplanır ve kalemin "Gerçekleşen" tutarına eklenir.
+// Yüklenicinin kendi personelinin brüt maaşı ve gider yeri (endirekt kalem ya da direkt
+// disiplin). Tahakkuk sunucuda hesaplanır.
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api/client";
+import DirektSecenekleri from "../../components/DirektSecenekleri";
 import MoneyInput from "../../components/MoneyInput";
 import { amountToInput, trToNumber } from "../../lib/money";
 import { hataMetni, inp, para, type Kalem } from "./EndirektPage";
@@ -15,8 +16,8 @@ const tarih = (s: string) => (s ? s.split("-").reverse().join(".") : "");
 const bugun = () => new Date().toLocaleDateString("sv-SE");
 const kucuk = (s: string) => s.toLocaleLowerCase("tr-TR").trim();
 
-export default function PersonelMaaslari({ pid, kalemler, onDegisti }: {
-  pid: string; kalemler: Kalem[]; onDegisti: () => void;
+export default function PersonelMaaslari({ pid, kalemler, disiplinler, onDegisti }: {
+  pid: string; kalemler: Kalem[]; disiplinler: string[]; onDegisti: () => void;
 }) {
   const [acik, setAcik] = useState(false);
   const [liste, setListe] = useState<Satir[]>([]);
@@ -55,7 +56,7 @@ export default function PersonelMaaslari({ pid, kalemler, onDegisti }: {
       <button type="button" aria-expanded={acik} onClick={() => setAcik(!acik)}
         className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left">
         <span className="flex-1 text-sm font-semibold text-beton-200">{acik ? "▾" : "▸"} Personel maaşları
-          <span className="ml-2 text-xs font-normal text-beton-500">{liste.length} yüklenici personeli · gerçekleşene otomatik işler</span>
+          <span className="ml-2 text-xs font-normal text-beton-500">{liste.length} yüklenici personeli · direkt ya da endirekt gidere otomatik işler</span>
         </span>
         <span className="text-xs text-beton-400">Bugüne kadar <b className="tabular-nums text-beton-100">{para(toplam)} TL</b></span>
       </button>
@@ -82,7 +83,7 @@ export default function PersonelMaaslari({ pid, kalemler, onDegisti }: {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-y border-beton-800 text-xs uppercase tracking-wide text-beton-500 whitespace-nowrap">
-                    {["Personel", "Başlangıç – çıkış", "Endirekt kalem", "Aylık brüt maaş (TL)", "Geçerlilik", "Bugüne kadar (TL)"].map((b, i) => (
+                    {["Personel", "Başlangıç – çıkış", "Gider yeri", "Aylık brüt maaş (TL)", "Geçerlilik", "Bugüne kadar (TL)"].map((b, i) => (
                       <th key={b} className={`px-3 py-2 font-medium ${i >= 3 && i !== 4 ? "text-right" : "text-left"}`}>{b}</th>
                     ))}
                   </tr>
@@ -90,7 +91,7 @@ export default function PersonelMaaslari({ pid, kalemler, onDegisti }: {
                 <tbody>
                   {liste.map((m) => (
                     <MaasSatiri key={`${m.personel_id}:${m.kalem_id}:${m.brut}:${m.gecerli_tarih}`} m={m}
-                      kalemler={personelKalemleri} yaz={yaz} />
+                      kalemler={personelKalemleri} disiplinler={disiplinler} yaz={yaz} />
                   ))}
                 </tbody>
               </table>
@@ -106,7 +107,7 @@ export default function PersonelMaaslari({ pid, kalemler, onDegisti }: {
   );
 }
 
-function MaasSatiri({ m, kalemler, yaz }: { m: Satir; kalemler: Kalem[]; yaz: (yol: string, body: unknown) => void }) {
+function MaasSatiri({ m, kalemler, disiplinler, yaz }: { m: Satir; kalemler: Kalem[]; disiplinler: string[]; yaz: (yol: string, body: unknown) => void }) {
   // Kalem seçilmemişse görevle aynı adlı kalem önerilir (kaydedilince yazılır).
   const oneri = m.kalem_id || kalemler.find((k) => kucuk(k.ad) === kucuk(m.gorev))?.id || "";
   const [kalem, setKalem] = useState(oneri);
@@ -130,8 +131,9 @@ function MaasSatiri({ m, kalemler, yaz }: { m: Satir; kalemler: Kalem[]; yaz: (y
       </td>
       <td className="whitespace-nowrap px-3 text-xs text-beton-400">{tarih(m.baslangic)} – {tarih(m.bitis) || "devam"}</td>
       <td className="px-3">
-        <select className={inp + " w-56"} aria-label={`${m.ad_soyad} endirekt kalem`} value={kalem} onChange={(e) => setKalem(e.target.value)}>
+        <select className={inp + " w-56"} aria-label={`${m.ad_soyad} gider yeri`} value={kalem} onChange={(e) => setKalem(e.target.value)}>
           <option value="">Seçilmedi</option>
+          <DirektSecenekleri disiplinler={disiplinler} />
           {kalemler.map((k) => <option key={k.id} value={k.id}>{k.bolum ? `${k.bolum} · ` : ""}{k.ad}</option>)}
         </select>
       </td>

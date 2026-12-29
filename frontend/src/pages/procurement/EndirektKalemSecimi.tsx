@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
+import DirektSecenekleri from "../../components/DirektSecenekleri";
 
-// Siparişin bağlanacağı endirekt kalem. Liste boşsa (kalem tanımlanmamış) alan gizlenir.
+// Siparişin gider yeri: direkt disiplin ya da endirekt kalem.
 
 type Kalem = { id: string; kategori: string; bolum: string; ad: string };
 const KATEGORI: Record<string, string> = {
@@ -11,26 +12,27 @@ const KATEGORI: Record<string, string> = {
 };
 
 export function useEndirektKalemleri(pid: string | undefined) {
-  const [kalemler, setKalemler] = useState<Kalem[]>([]);
+  const [veri, setVeri] = useState<{ kalemler: Kalem[]; disiplinler: string[] }>({ kalemler: [], disiplinler: [] });
   useEffect(() => {
     if (!pid) return;
-    api<{ kalemler: Kalem[] }>(`/projects/${pid}/procurement/endirekt-kalemleri`, { projectId: pid })
-      .then((r) => setKalemler(r.kalemler))
-      .catch(() => setKalemler([]));
+    api<{ kalemler: Kalem[]; disiplinler: string[] }>(`/projects/${pid}/procurement/endirekt-kalemleri`, { projectId: pid })
+      .then(setVeri)
+      .catch(() => setVeri({ kalemler: [], disiplinler: [] }));
   }, [pid]);
-  return kalemler;
+  return veri;
 }
 
-export default function EndirektKalemSecimi({ kalemler, value, onChange, disabled, className }: {
-  kalemler: Kalem[]; value: string; onChange: (v: string) => void; disabled?: boolean; className?: string;
+export default function EndirektKalemSecimi({ kalemler, disiplinler, value, onChange, disabled, className }: {
+  kalemler: Kalem[]; disiplinler: string[]; value: string; onChange: (v: string) => void; disabled?: boolean; className?: string;
 }) {
   const gruplar = [...new Set(kalemler.map((k) => k.kategori))];
   return (
-    <select value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} aria-label="Endirekt kalem"
+    <select value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} aria-label="Gider yeri"
       className={"rounded-md bg-beton-950 border border-beton-800 px-2 py-1 text-sm text-beton-100 " + (className ?? "")}>
-      <option value="">— endirekt değil —</option>
+      <option value="">— seçilmedi —</option>
+      <DirektSecenekleri disiplinler={disiplinler} />
       {gruplar.map((g) => (
-        <optgroup key={g} label={KATEGORI[g] ?? g}>
+        <optgroup key={g} label={`Endirekt · ${KATEGORI[g] ?? g}`}>
           {kalemler.filter((k) => k.kategori === g).map((k) => <option key={k.id} value={k.id}>{k.bolum ? `${k.bolum} · ${k.ad}` : k.ad}</option>)}
         </optgroup>
       ))}

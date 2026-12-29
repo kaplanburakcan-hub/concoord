@@ -30,7 +30,7 @@ export type PO = {
   supplier_name: string; tedarikci_id?: string; tedarikci_name?: string;
   amount?: number; currency: string; status: string;
   expected_date?: string; note?: string; created_by_name: string;
-  cost_code_id?: string; cost_code_name?: string; endirekt_kalem_id?: string;
+  cost_code_id?: string; cost_code_name?: string; gider_yeri?: string;
   overdue: boolean; delivery_count: number; deliveries?: Delivery[];
   row_version: number; created_at: string;
 };
@@ -70,7 +70,7 @@ export default function PurchaseOrdersPage() {
   const [note, setNote] = useState("");
   const pid = current?.id;
   const [endirektKalemId, setEndirektKalemId] = useState("");
-  const endirektKalemleri = useEndirektKalemleri(pid);
+  const { kalemler: endirektKalemleri, disiplinler } = useEndirektKalemleri(pid);
   const kesinKabul = useKesinKabulTarihi(pid);
 
   const load = useCallback(async () => {
@@ -188,10 +188,10 @@ export default function PurchaseOrdersPage() {
               ))}
             </select>
           </label>
-          {endirektKalemleri.length > 0 && (
+          {disiplinler.length > 0 && (
             <label className="text-xs text-beton-300">
-              Endirekt kalem (isteğe bağlı)
-              <EndirektKalemSecimi kalemler={endirektKalemleri} value={endirektKalemId} onChange={setEndirektKalemId}
+              Gider yeri (isteğe bağlı)
+              <EndirektKalemSecimi kalemler={endirektKalemleri} disiplinler={disiplinler} value={endirektKalemId} onChange={setEndirektKalemId}
                 className="mt-1 block max-w-[260px]" />
             </label>
           )}

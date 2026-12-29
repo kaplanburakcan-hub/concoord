@@ -4,8 +4,8 @@ import MoneyInput from "../../components/MoneyInput";
 import { trToNumber } from "../../lib/money";
 import EndirektKalemSecimi, { useEndirektKalemleri } from "./EndirektKalemSecimi";
 
-// Siparişin faturaları ve endirekt kalem bağı. Bağlı siparişte fatura tutarı
-// Endirekt Giderler'de o kalemin gerçekleşenine işler.
+// Siparişin faturaları ve gider yeri. Fatura tutarı seçilen direkt disipline
+// ya da endirekt kalemin gerçekleşenine işler.
 
 type Fatura = { id: string; fatura_no: string; tarih: string; tutar: number };
 const para = (v: number) => v.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -17,14 +17,14 @@ function hata(e: unknown) {
   return d.length ? d.join("; ") : e instanceof Error ? e.message : "İşlem başarısız.";
 }
 
-export default function POFaturalari({ pid, poId, kalemId, siparisTutari, duzenler, onDegisti }: {
-  pid: string; poId: string; kalemId: string; siparisTutari?: number; duzenler: boolean; onDegisti: () => void;
+export default function POFaturalari({ pid, poId, giderYeri, siparisTutari, duzenler, onDegisti }: {
+  pid: string; poId: string; giderYeri: string; siparisTutari?: number; duzenler: boolean; onDegisti: () => void;
 }) {
   const [liste, setListe] = useState<Fatura[]>([]);
   const [f, setF] = useState(bos);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const kalemler = useEndirektKalemleri(pid);
+  const { kalemler, disiplinler } = useEndirektKalemleri(pid);
   const base = `/projects/${pid}/purchase-orders/${poId}`;
 
   const yukle = useCallback(() =>
@@ -62,17 +62,19 @@ export default function POFaturalari({ pid, poId, kalemId, siparisTutari, duzenl
     <>
       <h2 className="font-display text-sm font-bold uppercase tracking-wide text-beton-100">Faturalar</h2>
       <div className="rounded-lg border border-beton-800 bg-beton-900 p-4 space-y-3">
-        {kalemler.length > 0 && (
+        {disiplinler.length > 0 && (
           <label className="flex flex-wrap items-center gap-2 text-xs text-beton-300">
-            Endirekt kalem
-            <EndirektKalemSecimi kalemler={kalemler} value={kalemId} disabled={!duzenler || busy} className="max-w-full"
+            Gider yeri
+            <EndirektKalemSecimi kalemler={kalemler} disiplinler={disiplinler} value={giderYeri} disabled={!duzenler || busy} className="max-w-full"
               onChange={(v) => calistir(() => api(`${base}/endirekt-kalem`, { method: "PUT", projectId: pid, body: { kalem_id: v } }))} />
           </label>
         )}
         <p className="text-xs text-beton-500">
-          {kalemId
-            ? "Fatura tutarları Endirekt Giderler'de bu kalemin gerçekleşenine işler; aynı tutarı orada elle girmeyin."
-            : "Sipariş endirekt bir giderse kalem seçin; faturalar o kalemin gerçekleşenine işler."}
+          {giderYeri.startsWith("direkt:")
+            ? "Fatura tutarları Direkt Giderler'de bu disipline işler."
+            : giderYeri
+              ? "Fatura tutarları Endirekt Giderler'de bu kalemin gerçekleşenine işler; aynı tutarı orada elle girmeyin."
+              : "Gider yeri seçilmezse faturalar Direkt Giderler'de \"Dağıtılmamış\" satırında görünür."}
           {" "}Nakit çıkışı aşağıdaki ödeme planından yazılır.
         </p>
         {err && <p className="text-sm text-red-400">{err}</p>}

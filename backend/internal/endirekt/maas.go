@@ -84,7 +84,7 @@ func (h *Handler) maaslar(ctx context.Context, pid uuid.UUID, bugun time.Time) (
 
 	rows, err = h.pool.Query(ctx, `
 		SELECT id::text, ad_soyad, gorev, COALESCE(sgk_giris_tarihi, created_at::date), sgk_cikis_tarihi,
-		       is_aktif, COALESCE(endirekt_kalem_id::text,'')
+		       is_aktif, COALESCE(endirekt_kalem_id::text, 'direkt:'||direkt_disiplin, '')
 		FROM project_personnel
 		WHERE project_id=$1 AND subcontractor_id IS NULL ORDER BY sira, ad_soyad`, pid)
 	if err != nil {
@@ -164,13 +164,9 @@ func (h *Handler) SaveMaas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := map[string]string{}
-	var kalem *uuid.UUID
-	if m.KalemID != "" {
-		k, err := uuid.Parse(m.KalemID)
-		if err != nil {
-			f["kalem_id"] = "geçersiz kalem"
-		}
-		kalem = &k
+	kalem, disiplin, gecerli := GiderYeri(m.KalemID)
+	if !gecerli {
+		f["kalem_id"] = "geçersiz kalem"
 	}
 	if m.Brut != nil {
 		if !(*m.Brut >= 0) || *m.Brut > 1e10 {
@@ -190,10 +186,10 @@ func (h *Handler) SaveMaas(w http.ResponseWriter, r *http.Request) {
 		func(tx pgx.Tx) error {
 			// Kalem aynı projenin olmalı; personel taşerona bağlı olmamalı.
 			tag, err := tx.Exec(r.Context(), `
-				UPDATE project_personnel SET endirekt_kalem_id=$3
+				UPDATE project_personnel SET endirekt_kalem_id=$3, direkt_disiplin=$4
 				WHERE id=$1 AND project_id=$2 AND subcontractor_id IS NULL
 				  AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM endirekt_kalemleri WHERE id=$3 AND project_id=$2))`,
-				id, pid, kalem)
+				id, pid, kalem, disiplin)
 			if err != nil {
 				return err
 			}

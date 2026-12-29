@@ -15,6 +15,7 @@ import (
 
 	"github.com/ipks/ipks/backend/internal/audit"
 	"github.com/ipks/ipks/backend/internal/auth"
+	"github.com/ipks/ipks/backend/internal/endirekt"
 	"github.com/ipks/ipks/backend/internal/httpx"
 )
 
@@ -53,7 +54,12 @@ func (h *Handler) EndirektKalemleri(w http.ResponseWriter, r *http.Request) {
 	if list == nil {
 		list = []kalem{}
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"kalemler": list})
+	disiplinler, err := endirekt.Disiplinler(r.Context(), h.pool, pid)
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"kalemler": list, "disiplinler": disiplinler})
 }
 
 // poYaz — sipariş değişikliğini denetim iziyle aynı tx içinde uygular.
@@ -75,7 +81,8 @@ func (h *Handler) poYaz(ctx context.Context, entity, id string, action audit.Act
 	return tx.Commit(ctx)
 }
 
-// SetPOEndirekt — siparişi endirekt kaleme bağlar (boş: bağı kaldırır).
+// SetPOEndirekt — siparişin gider yerini yazar: endirekt kalem, direkt disiplin
+// ya da boş (seçilmedi).
 // Teslim edilmiş siparişte de değiştirilebilir; fatura sonradan gelebilir.
 func (h *Handler) SetPOEndirekt(w http.ResponseWriter, r *http.Request) {
 	pid, ok := parseID(w, r, "projectID")
@@ -92,8 +99,8 @@ func (h *Handler) SetPOEndirekt(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	kalem := parseOptUUID(&req.KalemID)
-	if req.KalemID != "" && kalem == nil {
+	kalem, disiplin, gecerli := endirekt.GiderYeri(req.KalemID)
+	if !gecerli {
 		httpx.ValidationFailed(w, r, map[string]string{"kalem_id": "geçersiz kalem"})
 		return
 	}
@@ -101,10 +108,10 @@ func (h *Handler) SetPOEndirekt(w http.ResponseWriter, r *http.Request) {
 		map[string]interface{}{"endirekt_kalem_id": req.KalemID},
 		func(tx pgx.Tx) error {
 			tag, err := tx.Exec(r.Context(), `
-				UPDATE purchase_orders SET endirekt_kalem_id=$3, row_version=row_version+1
+				UPDATE purchase_orders SET endirekt_kalem_id=$3, direkt_disiplin=$4, row_version=row_version+1
 				WHERE id=$1 AND project_id=$2 AND deleted_at IS NULL
 				  AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM endirekt_kalemleri WHERE id=$3 AND project_id=$2))`,
-				id, pid, kalem)
+				id, pid, kalem, disiplin)
 			if err == nil && tag.RowsAffected() == 0 {
 				return pgx.ErrNoRows
 			}
