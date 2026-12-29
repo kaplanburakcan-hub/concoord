@@ -115,3 +115,17 @@ func TestBuildSurveyPlan_BosGirdiBosSonucVerir(t *testing.T) {
 		t.Fatalf("boş girdi boş sonuç vermeli, %d kategori geldi", len(plan))
 	}
 }
+
+func TestImalatKalemiMi_BedelKalemleriDisarıda(t *testing.T) {
+	cases := map[string]bool{
+		"Boru montaj malzemesi bedeli":                 false,
+		"Bina içinde vidalı boru montaj malzemesi BEDELİ": false,
+		"Beton C30 dökülmesi":                          true,
+		"Bütün tesisatın devreye alınması":             true,
+	}
+	for tanim, want := range cases {
+		if got := imalatKalemiMi(tanim); got != want {
+			t.Errorf("imalatKalemiMi(%q) = %v, want %v", tanim, got, want)
+		}
+	}
+}

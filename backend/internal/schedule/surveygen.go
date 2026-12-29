@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -109,6 +110,14 @@ func BuildSurveyPlan(items []SurveyItem) []PlannedCategory {
 	return out
 }
 
+// imalatKalemiMi — keşif kaleminin iş programına (WBS) girip girmeyeceğini
+// belirler. "... bedeli" ile biten kalemler (ör. "boru montaj malzemesi
+// bedeli") imalat değil bedel/ödeme satırıdır; WBS'e ve norm listesine
+// alınmaz. Eşleşme büyük/küçük harf duyarsızdır.
+func imalatKalemiMi(tanim string) bool {
+	return !strings.Contains(strings.ToLower(tanim), "bedel")
+}
+
 func (h *Handler) loadSurveyItems(ctx context.Context, projectID uuid.UUID) ([]SurveyItem, error) {
 	rows, err := h.pool.Query(ctx, `
 		SELECT id, kategori, tanim, sira, miktar::float8, birim_fiyat::float8,
@@ -124,6 +133,9 @@ func (h *Handler) loadSurveyItems(ctx context.Context, projectID uuid.UUID) ([]S
 		var it SurveyItem
 		if err := rows.Scan(&it.ID, &it.Kategori, &it.Tanim, &it.Sira, &it.Miktar, &it.BirimFiyat, &it.WorkItemID); err != nil {
 			return nil, err
+		}
+		if !imalatKalemiMi(it.Tanim) {
+			continue
 		}
 		out = append(out, it)
 	}
