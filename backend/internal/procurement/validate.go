@@ -66,6 +66,8 @@ type poReq struct {
 	ExpectedDate *string  `json:"expected_date"` // YYYY-MM-DD | null
 	Note         *string  `json:"note"`
 	CostCodeID   *string  `json:"cost_code_id"` // isteğe bağlı; boş = yok
+	// Yalnız oluşturmada okunur; sonrası PUT .../endirekt-kalem.
+	EndirektKalemID *string `json:"endirekt_kalem_id"`
 }
 
 // validatePO — PO başlık doğrulaması. expected nil olabilir (tarih belirsiz).

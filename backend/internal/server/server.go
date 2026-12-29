@@ -544,6 +544,11 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			pr.With(mw.RequirePermission("procurement.manage_po")).Post("/projects/{projectID}/purchase-orders/{id}/cancel", procH.CancelPO)
 			pr.With(mw.RequirePermission("procurement.upload_delivery")).Post("/projects/{projectID}/purchase-orders/{id}/deliveries", procH.AddDelivery)
 			// Faz B (Nakit Akış) — sipariş ödeme planı (kısmi ödeme).
+			pr.With(mw.RequirePermission("procurement.view")).Get("/projects/{projectID}/procurement/endirekt-kalemleri", procH.EndirektKalemleri)
+			pr.With(mw.RequirePermission("procurement.manage_po")).Put("/projects/{projectID}/purchase-orders/{id}/endirekt-kalem", procH.SetPOEndirekt)
+			pr.With(mw.RequirePermission("procurement.view")).Get("/projects/{projectID}/purchase-orders/{id}/faturalar", procH.ListPOFaturalari)
+			pr.With(mw.RequirePermission("procurement.manage_po")).Post("/projects/{projectID}/purchase-orders/{id}/faturalar", procH.CreatePOFatura)
+			pr.With(mw.RequirePermission("procurement.manage_po")).Delete("/projects/{projectID}/purchase-order-faturalari/{faturaID}", procH.DeletePOFatura)
 			pr.With(mw.RequirePermission("procurement.view")).Get("/projects/{projectID}/purchase-orders/{id}/payments", procH.ListPOPayments)
 			pr.With(mw.RequirePermission("procurement.manage_po")).Post("/projects/{projectID}/purchase-orders/{id}/payments", procH.CreatePOPayment)
 			pr.With(mw.RequirePermission("procurement.manage_po")).Delete("/projects/{projectID}/purchase-order-payments/{paymentID}", procH.DeletePOPayment)

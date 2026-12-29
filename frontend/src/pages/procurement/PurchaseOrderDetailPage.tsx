@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, apiDownload, apiUpload } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
 import { useProjects } from "../ProjectContext";
+import POFaturalari from "./POFaturalari";
 import { PO, PO_STATUS_LABEL, PO_STATUS_STYLE } from "./PurchaseOrdersPage";
 
 // Faz 7 — Sipariş detayı: teslimat zinciri + irsaliye fotoğrafı.
@@ -308,6 +309,9 @@ export default function PurchaseOrderDetailPage() {
           <p className="px-3 py-4 text-sm text-beton-500">Henüz teslimat yok.</p>
         )}
       </div>
+
+      <POFaturalari key={po.id} pid={current.id} poId={po.id} kalemId={po.endirekt_kalem_id ?? ""}
+        siparisTutari={po.currency === "TRY" ? po.amount : undefined} duzenler={can("procurement.manage_po")} onDegisti={load} />
 
       <h2 className="font-display text-sm font-bold uppercase tracking-wide text-beton-100">Ödeme Planı</h2>
       <div className="rounded-lg border border-beton-800 bg-beton-900 p-4 space-y-3">

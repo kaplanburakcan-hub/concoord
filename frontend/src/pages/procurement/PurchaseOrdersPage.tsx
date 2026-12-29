@@ -4,6 +4,7 @@ import { api, describeLoadError } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
 import { useProjects } from "../ProjectContext";
 import { useKesinKabulTarihi } from "../../hooks/useKesinKabulTarihi";
+import EndirektKalemSecimi, { useEndirektKalemleri } from "./EndirektKalemSecimi";
 
 // Faz 7 — Tedarik durum panosu + sipariş (PO) listesi.
 // Geciken siparişler (beklenen tarih geçti, kapanmadı) kırmızı vurgulanır
@@ -29,7 +30,7 @@ export type PO = {
   supplier_name: string; tedarikci_id?: string; tedarikci_name?: string;
   amount?: number; currency: string; status: string;
   expected_date?: string; note?: string; created_by_name: string;
-  cost_code_id?: string; cost_code_name?: string;
+  cost_code_id?: string; cost_code_name?: string; endirekt_kalem_id?: string;
   overdue: boolean; delivery_count: number; deliveries?: Delivery[];
   row_version: number; created_at: string;
 };
@@ -68,6 +69,8 @@ export default function PurchaseOrdersPage() {
   const [expected, setExpected] = useState("");
   const [note, setNote] = useState("");
   const pid = current?.id;
+  const [endirektKalemId, setEndirektKalemId] = useState("");
+  const endirektKalemleri = useEndirektKalemleri(pid);
   const kesinKabul = useKesinKabulTarihi(pid);
 
   const load = useCallback(async () => {
@@ -120,9 +123,10 @@ export default function PurchaseOrdersPage() {
           expected_date: expected || undefined,
           note: note.trim() || undefined,
           cost_code_id: costCodeId || undefined,
+          endirekt_kalem_id: endirektKalemId || undefined,
         },
       });
-      setSupplier(""); setTedarikciId(""); setAmount(""); setExpected(""); setNote(""); setCostCodeId(""); setShowForm(false);
+      setSupplier(""); setTedarikciId(""); setAmount(""); setExpected(""); setNote(""); setCostCodeId(""); setEndirektKalemId(""); setShowForm(false);
       load();
     } catch { setErr("Sipariş oluşturulamadı."); }
   }
@@ -184,6 +188,13 @@ export default function PurchaseOrdersPage() {
               ))}
             </select>
           </label>
+          {endirektKalemleri.length > 0 && (
+            <label className="text-xs text-beton-300">
+              Endirekt kalem (isteğe bağlı)
+              <EndirektKalemSecimi kalemler={endirektKalemleri} value={endirektKalemId} onChange={setEndirektKalemId}
+                className="mt-1 block max-w-[260px]" />
+            </label>
+          )}
           <label className="text-xs text-beton-300">
             Tutar
             <input type="number" min={0} step="any" value={amount} onChange={(e) => setAmount(e.target.value)}

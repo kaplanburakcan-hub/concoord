@@ -94,6 +94,7 @@ type poDTO struct {
 	Note          *string       `json:"note,omitempty"`
 	CostCodeID    *uuid.UUID    `json:"cost_code_id,omitempty"`
 	CostCodeName  *string       `json:"cost_code_name,omitempty"`
+	EndirektID    *uuid.UUID    `json:"endirekt_kalem_id,omitempty"`
 	CreatedBy     uuid.UUID     `json:"created_by"`
 	CreatedByName string        `json:"created_by_name"`
 	Overdue       bool          `json:"overdue"` // beklenen tarih geçti, kapanmadı
@@ -113,7 +114,8 @@ const poSelect = `
 	        AND o.status IN ('Ordered','PartiallyDelivered')),
 	       (SELECT count(*) FROM deliveries d
 	         WHERE d.po_id = o.id AND d.deleted_at IS NULL),
-	       o.row_version, o.created_at, o.cost_code_id, cc.code || ' ' || cc.name
+	       o.row_version, o.created_at, o.cost_code_id, cc.code || ' ' || cc.name,
+	       o.endirekt_kalem_id
 	FROM purchase_orders o
 	JOIN users cu ON cu.id = o.created_by
 	LEFT JOIN purchase_requests pr ON pr.id = o.pr_id
@@ -126,7 +128,7 @@ func scanPO(row pgx.Row, o *poDTO) error {
 		&o.TedarikciID, &o.TedarikciName,
 		&o.Amount, &o.Currency, &o.Status, &o.ExpectedDate, &o.Note,
 		&o.CreatedBy, &o.CreatedByName, &o.Overdue, &cnt, &o.RowVersion, &o.CreatedAt,
-		&o.CostCodeID, &o.CostCodeName)
+		&o.CostCodeID, &o.CostCodeName, &o.EndirektID)
 	o.DeliveryCount = int(cnt)
 	return err
 }
@@ -302,11 +304,13 @@ func (h *Handler) insertPO(ctx context.Context, tx pgx.Tx, pid uuid.UUID, prID *
 	err := tx.QueryRow(ctx, `
 		INSERT INTO purchase_orders
 			(project_id, pr_id, po_no, supplier_name, tedarikci_id, amount, currency, expected_date, note, created_by,
-			 cost_code_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULLIF(btrim(coalesce($9,'')),''),$10,$11)
+			 cost_code_id, endirekt_kalem_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULLIF(btrim(coalesce($9,'')),''),$10,$11,
+		        (SELECT id FROM endirekt_kalemleri WHERE id=$12 AND project_id=$1))
 		RETURNING id`,
 		pid, prID, poNo, strings.TrimSpace(req.SupplierName), tedarikciID, req.Amount, currency,
-		expected, req.Note, uid, parseOptUUID(req.CostCodeID)).Scan(&id)
+		expected, req.Note, uid, parseOptUUID(req.CostCodeID),
+		parseOptUUID(req.EndirektKalemID)).Scan(&id)
 	if err != nil {
 		return uuid.Nil, "", err
 	}

@@ -15,7 +15,7 @@ type Kategori = { kod: string; ad: string; butce_kodu: string };
 export type Kalem = {
   id: string; kategori: string; bolum: string; ad: string; birim: string;
   miktar: number | null; sure: number | null; is_suresince: boolean; birim_fiyat: number | null;
-  planlanan: number; gerceklesen: number; maas_gideri?: number; kira_gideri?: number;
+  planlanan: number; gerceklesen: number; maas_gideri?: number; kira_gideri?: number; fatura_gideri?: number;
 };
 
 export const inp = "rounded-md border border-beton-800 bg-beton-950 px-2 py-1 text-sm text-beton-200 outline-none focus:border-emniyet-500";
@@ -273,6 +273,7 @@ function KalemSatiri({ k, pid, duzenler, istek, yukle, fiyatAdi, isAy }: {
         <td className="whitespace-nowrap px-3 text-right tabular-nums text-beton-300">
           {para(k.gerceklesen)} TL
           {!!k.maas_gideri && <div className="text-[11px] text-beton-500">{para(k.maas_gideri)} maaş</div>}
+          {!!k.fatura_gideri && <div className="text-[11px] text-beton-500">{para(k.fatura_gideri)} sipariş faturası</div>}
           {!!k.kira_gideri && <div className="text-[11px] text-beton-500">{para(k.kira_gideri)} kira</div>}
         </td>
         <td className="whitespace-nowrap py-1 pl-1 pr-3 text-right text-xs leading-5">

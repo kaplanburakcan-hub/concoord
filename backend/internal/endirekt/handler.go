@@ -50,6 +50,8 @@ type Kalem struct {
 	MaasGideri float64 `json:"maas_gideri"`
 	// KiraGideri: Gerceklesen içindeki makine kirası (hesap + fatura).
 	KiraGideri float64 `json:"kira_gideri"`
+	// FaturaGideri: Gerceklesen içindeki sipariş faturaları.
+	FaturaGideri float64 `json:"fatura_gideri"`
 }
 
 type Gider struct {
@@ -60,6 +62,15 @@ type Gider struct {
 	FaturaNo    string  `json:"fatura_no"`
 	Aciklama    string  `json:"aciklama"`
 	OdemeTarihi string  `json:"odeme_tarihi"`
+}
+
+type SiparisFaturasi struct {
+	POID      string  `json:"po_id"`
+	PONo      string  `json:"po_no"`
+	Tedarikci string  `json:"tedarikci"`
+	FaturaNo  string  `json:"fatura_no"`
+	Tarih     string  `json:"tarih"`
+	Tutar     float64 `json:"tutar"`
 }
 
 // planlananSQL — $2 işin süresi (ay; bilinmiyorsa NULL). "İş süresince" kalemde
@@ -159,7 +170,9 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		SELECT k.id::text, k.kategori, k.bolum, k.ad, k.birim, k.miktar::float8, k.sure::float8, k.is_suresince, k.birim_fiyat::float8,
 		       `+planlananSQL+`::float8,
 		       COALESCE((SELECT sum(g.tutar) FROM endirekt_giderleri g WHERE g.kalem_id=k.id),0)::float8,
-		       0::float8, 0::float8
+		       0::float8, 0::float8,
+		       COALESCE((SELECT sum(f.tutar) FROM po_faturalari f JOIN purchase_orders o ON o.id=f.po_id
+		                 WHERE o.endirekt_kalem_id=k.id AND o.deleted_at IS NULL),0)::float8
 		FROM endirekt_kalemleri k
 		WHERE k.project_id=$1 ORDER BY k.sira, k.created_at, k.ad`, pid, sure.Ay)
 	if err != nil {
@@ -205,7 +218,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		id := list[i].ID
 		list[i].MaasGideri = math.Round(maas[id]*100) / 100
 		list[i].KiraGideri = math.Round(kiralar[id]*100) / 100
-		list[i].Gerceklesen = math.Round((list[i].Gerceklesen+maas[id]+kiralar[id])*100) / 100
+		list[i].Gerceklesen = math.Round((list[i].Gerceklesen+list[i].FaturaGideri+maas[id]+kiralar[id])*100) / 100
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"kategoriler": Kategoriler, "kalemler": list, "is_suresi": sure,
 		"baglanmamis_maas": math.Round(baglanmamis*100) / 100,
@@ -345,6 +358,18 @@ func (h *Handler) DeleteKalem(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	var faturali bool
+	if err := h.pool.QueryRow(r.Context(), `
+		SELECT EXISTS(SELECT 1 FROM purchase_orders o JOIN po_faturalari f ON f.po_id=o.id
+		WHERE o.endirekt_kalem_id=$1 AND o.project_id=$2 AND o.deleted_at IS NULL)`, id, pid).Scan(&faturali); err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	if faturali {
+		httpx.Error(w, r, http.StatusConflict, httpx.CodeConflict,
+			"Bu kaleme bağlı siparişlerde fatura var; önce siparişin kalem bağını değiştirin.", nil)
+		return
+	}
 	err := h.yaz(r.Context(), "endirekt_kalemleri", id.String(), audit.ActionDelete, nil, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(r.Context(), `DELETE FROM endirekt_kalemleri WHERE id=$1 AND project_id=$2`, id, pid)
 		if err == nil && tag.RowsAffected() == 0 {
@@ -391,7 +416,25 @@ func (h *Handler) ListGiderler(w http.ResponseWriter, r *http.Request) {
 	if list == nil {
 		list = []Gider{}
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"giderler": list})
+	// Sipariş faturaları salt okunur gösterilir (aynı tutar elle tekrar girilmesin).
+	rows, err = h.pool.Query(r.Context(), `
+		SELECT o.id::text, o.po_no, o.supplier_name, f.fatura_no, to_char(f.tarih,'YYYY-MM-DD'), f.tutar::float8
+		FROM po_faturalari f JOIN purchase_orders o ON o.id=f.po_id
+		WHERE o.endirekt_kalem_id=$1 AND o.project_id=$2 AND o.deleted_at IS NULL
+		ORDER BY f.tarih DESC, f.created_at DESC`, id, pid)
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	faturalar, err := pgx.CollectRows(rows, pgx.RowToStructByPos[SiparisFaturasi])
+	if err != nil {
+		httpx.Internal(w, r)
+		return
+	}
+	if faturalar == nil {
+		faturalar = []SiparisFaturasi{}
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"giderler": list, "faturalar": faturalar})
 }
 
 type giderReq struct {

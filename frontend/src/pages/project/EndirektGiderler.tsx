@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import MoneyInput from "../../components/MoneyInput";
 import { trToNumber } from "../../lib/money";
@@ -7,6 +8,7 @@ import { hataMetni, inp, para } from "./EndirektPage";
 // Bir kalemin gerçekleşen giderleri.
 
 type Gider = { id: string; tarih: string; tutar: number; tedarikci: string; fatura_no: string; aciklama: string; odeme_tarihi: string };
+type SiparisFaturasi = { po_id: string; po_no: string; tedarikci: string; fatura_no: string; tarih: string; tutar: number };
 const trTarih = (s: string) => (s ? s.split("-").reverse().join(".") : "—");
 const bos = () => ({ tarih: new Date().toLocaleDateString("sv-SE"), tutar: "", tedarikci: "", fatura_no: "", aciklama: "", odeme_tarihi: "" });
 
@@ -15,13 +17,14 @@ export default function EndirektGiderler({ projectId, kalemId, duzenler, onDegis
 }) {
   const [liste, setListe] = useState<Gider[] | null>(null);
   const [f, setF] = useState(bos);
+  const [siparis, setSiparis] = useState<SiparisFaturasi[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const base = `/projects/${projectId}/endirekt`;
 
   const yukle = useCallback(() =>
-    api<{ giderler: Gider[] }>(`${base}/kalemler/${kalemId}/giderler`, { projectId })
-      .then((r) => setListe(r.giderler)).catch((e) => setErr(hataMetni(e))), [base, kalemId, projectId]);
+    api<{ giderler: Gider[]; faturalar: SiparisFaturasi[] }>(`${base}/kalemler/${kalemId}/giderler`, { projectId })
+      .then((r) => { setListe(r.giderler); setSiparis(r.faturalar); }).catch((e) => setErr(hataMetni(e))), [base, kalemId, projectId]);
   useEffect(() => { yukle(); }, [yukle]);
 
   async function calistir(is: () => Promise<unknown>) {
@@ -50,7 +53,17 @@ export default function EndirektGiderler({ projectId, kalemId, duzenler, onDegis
 
   return (
     <div className="space-y-2">
-      {liste && liste.length === 0 && <p className="text-xs text-beton-400">Bu kaleme henüz gider girilmedi.</p>}
+      {siparis.length > 0 && (
+        <ul className="space-y-0.5 text-xs text-beton-300">
+          {siparis.map((s) => (
+            <li key={s.po_id + s.fatura_no}>
+              <span className="tabular-nums">{trTarih(s.tarih)}</span> · <b className="tabular-nums text-beton-100">{para(s.tutar)} TL</b> · {s.tedarikci} · fatura {s.fatura_no} ·{" "}
+              <Link to={`/satinalma/siparisler/${s.po_id}`} className="text-emniyet-400 hover:underline">{s.po_no}</Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      {liste && liste.length === 0 && siparis.length === 0 && <p className="text-xs text-beton-400">Bu kaleme henüz gider girilmedi.</p>}
       {liste && liste.length > 0 && (
         <table className="w-full text-xs">
           <thead>
