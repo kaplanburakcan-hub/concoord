@@ -84,7 +84,7 @@ export default function ChecklistTemplatesPage() {
   }
 
   return (
-    <div className="space-y-4 max-w-3xl">
+    <div className="space-y-4 ">
       <div className="flex items-center gap-3">
         <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">İSG Checklist Şablonları</h1>
         {canManage && !editing && (

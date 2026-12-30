@@ -103,7 +103,7 @@ export default function PersonelPage() {
     "outline-none focus:border-blue-500 transition-colors";
 
   return (
-    <div className="p-6 space-y-5 max-w-6xl mx-auto">
+    <div className="p-6 space-y-5 mx-auto">
       {/* Başlık */}
       <div>
         <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">Personel Yönetimi</h1>

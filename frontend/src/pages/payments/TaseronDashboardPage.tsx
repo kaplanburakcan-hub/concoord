@@ -153,7 +153,7 @@ export default function TaseronDashboardPage() {
   const visibleTedarikciler = hideCompleted ? tedarikciler : tedarikciler;
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto">
+    <div className="space-y-6 mx-auto">
       {/* Başlık */}
       <div>
         <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">Taşeron & Tedarikçi Dashboard</h1>

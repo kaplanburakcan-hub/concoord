@@ -304,7 +304,7 @@ export default function SigortaPolicelerPage() {
   }
 
   return (
-    <div className="p-6 max-w-6xl mx-auto">
+    <div className="p-6 mx-auto">
       <div className="flex items-start justify-between mb-5">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">Sigorta ve Poliçeler</h1>

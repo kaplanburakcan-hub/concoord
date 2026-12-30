@@ -65,7 +65,7 @@ export default function MalzemeEnvanterPage() {
   }
 
   return (
-    <div className="space-y-5 max-w-4xl">
+    <div className="space-y-5 ">
       <div>
         <p className="text-xs text-beton-500">Proje Raporları › Malzeme - Envanter</p>
         <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">Malzeme - Envanter Raporları</h1>

@@ -425,7 +425,7 @@ export default function ProjePaydaslariPage() {
   const secilenKat = KATEGORILER.find((k) => k.id === form.kategoriId);
 
   return (
-    <div className="max-w-5xl mx-auto space-y-4">
+    <div className="mx-auto space-y-4">
       {/* Başlık */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">Proje Paydaşları</h1>

@@ -122,7 +122,7 @@ export default function SabitGiderlerPage() {
   if (!current) return <p className="text-beton-400 text-sm">Önce üst bardan bir proje seçin.</p>;
 
   return (
-    <div className="max-w-4xl mx-auto space-y-4">
+    <div className="mx-auto space-y-4">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">Sabit Giderler</h1>

@@ -138,7 +138,7 @@ export default function UygunlukPage() {
   );
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 p-6">
+    <div className="mx-auto space-y-5 p-6">
       <div>
         <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">Personel İSG Eksikleri</h1>
         <p className="mt-1 text-sm text-beton-400">{proj.name} — göreve göre gerekli belge, muayene ve KKD. KKD durumu zimmet kayıtlarından gelir.</p>

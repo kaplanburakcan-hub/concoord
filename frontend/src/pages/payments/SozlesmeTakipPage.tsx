@@ -141,7 +141,7 @@ export default function SozlesmeTakipPage() {
   if (!current) return <p className="text-beton-400 text-sm">Önce üst bardan bir proje seçin.</p>;
 
   return (
-    <div className="max-w-6xl mx-auto space-y-4">
+    <div className="mx-auto space-y-4">
       <div>
         <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">Sözleşme Takip</h1>
         <p className="mt-1 text-sm text-beton-400">

@@ -312,7 +312,7 @@ export default function DepoPage() {
   });
 
   return (
-    <div className="p-6 space-y-5 max-w-5xl mx-auto">
+    <div className="p-6 space-y-5 mx-auto">
       {/* Başlık */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>

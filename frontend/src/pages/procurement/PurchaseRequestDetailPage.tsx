@@ -58,7 +58,7 @@ export default function PurchaseRequestDetailPage() {
   if (!pr) return <p className="text-beton-400">{err ?? "Yükleniyor…"}</p>;
 
   return (
-    <div className="space-y-4 max-w-3xl">
+    <div className="space-y-4 ">
       <div className="flex items-center gap-3">
         <Link to="/satinalma/talepler" className="text-xs text-beton-400 hover:text-beton-200">← Talepler</Link>
         <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">{pr.pr_no}</h1>

@@ -123,7 +123,7 @@ export default function PenaltiesPage() {
   if (!current) return <p className="text-beton-400">Önce üst bardan bir proje seçin.</p>;
 
   return (
-    <div className="space-y-4 max-w-3xl">
+    <div className="space-y-4 ">
       <div className="flex items-center gap-3 flex-wrap">
         <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">İSG Ceza Tutanakları</h1>
         <Link to="/isg" className="text-xs text-beton-400 hover:text-beton-200">Bulgular</Link>

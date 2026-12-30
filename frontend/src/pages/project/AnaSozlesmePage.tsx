@@ -378,7 +378,7 @@ export default function AnaSozlesmePage() {
   const showLump  = form.sozlesme_turu === "goturu_bedel" || form.sozlesme_turu === "karma";
 
   return (
-    <div className="max-w-4xl mx-auto p-6 space-y-8">
+    <div className="mx-auto p-6 space-y-8">
 
       {/* Başlık */}
       <div className="flex items-center justify-between">

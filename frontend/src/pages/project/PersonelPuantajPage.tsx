@@ -334,7 +334,7 @@ export default function PersonelPuantajPage() {
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
-    <div className="p-6 max-w-7xl mx-auto">
+    <div className="p-6 mx-auto">
       {/* Başlık + Tabs */}
       <div className="flex items-center justify-between mb-5">
         <div>

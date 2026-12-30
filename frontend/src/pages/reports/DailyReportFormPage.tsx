@@ -454,7 +454,7 @@ export default function DailyReportFormPage() {
   const rmBtn = "shrink-0 self-start rounded border border-beton-700 px-2 py-1 text-xs text-beton-400 hover:border-red-400";
 
   return (
-    <div className="max-w-2xl mx-auto space-y-4 pb-24">
+    <div className="mx-auto space-y-4 pb-24">
       <div className="rounded-lg border border-beton-800 bg-beton-900 p-4">
         <div className="flex gap-3">
           <div className="flex-1 min-w-0">
@@ -1093,7 +1093,7 @@ function ReadOnlyView({
   }, [pid, detail.report_date]);
 
   return (
-    <div className="max-w-3xl mx-auto pb-24 space-y-3">
+    <div className="mx-auto pb-24 space-y-3">
 
       {/* Header + kapak fotoğrafı yan yana */}
       <div className="rounded-lg border border-beton-800 bg-beton-900 p-4">

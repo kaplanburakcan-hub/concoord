@@ -79,7 +79,7 @@ export default function InspectionFormPage() {
   if (!current) return <p className="text-beton-400">Önce üst bardan bir proje seçin.</p>;
 
   return (
-    <div className="space-y-4 max-w-xl">
+    <div className="space-y-4 ">
       <div className="flex items-center gap-3">
         <Link to="/isg/denetimler" className="text-xs text-beton-400 hover:text-beton-200">← Denetimler</Link>
         <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">Yeni İSG Denetimi</h1>

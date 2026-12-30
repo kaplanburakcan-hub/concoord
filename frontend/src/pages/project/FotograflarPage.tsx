@@ -122,7 +122,7 @@ export default function FotograflarPage() {
   const filtreliler = filtre === "hepsi" ? fotograflar : fotograflar.filter((f) => f.tip === filtre);
 
   return (
-    <div className="max-w-6xl mx-auto space-y-4">
+    <div className="mx-auto space-y-4">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">Fotoğraflar</h1>

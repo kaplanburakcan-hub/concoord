@@ -369,7 +369,7 @@ export default function TedarikciEkstrerlerPage() {
   }, [statements]);
 
   return (
-    <div className="p-6 max-w-6xl mx-auto">
+    <div className="p-6 mx-auto">
       {/* Başlık */}
       <div className="flex items-start justify-between mb-5">
         <div>

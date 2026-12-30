@@ -123,7 +123,7 @@ export default function VerimlilikNormlariPage() {
   let lastKategoriHist = "";
 
   return (
-    <div className="max-w-5xl mx-auto space-y-4">
+    <div className="mx-auto space-y-4">
       <div>
         <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">Verimlilik Normları</h1>
         <p className="mt-1 text-sm text-beton-400">
