@@ -11,6 +11,7 @@ import PermissionMatrixPage from "./pages/admin/PermissionMatrixPage";
 import AuditLogPage from "./pages/admin/AuditLogPage";
 import ProjectsPage from "./pages/projects/ProjectsPage";
 import ProjectDetailPage from "./pages/projects/ProjectDetailPage";
+import Model3DPage from "./pages/projects/Model3DPage";
 import ProjeBilgileriYonlendir from "./pages/projects/ProjeBilgileriYonlendir";
 import DocumentsPage from "./pages/documents/DocumentsPage";
 import SubcontractorsPage from "./pages/payments/SubcontractorsPage";
@@ -157,6 +158,14 @@ export default function App() {
                         element={
                           <RequirePerm perm="projects.view">
                             <ProjectDetailPage />
+                          </RequirePerm>
+                        }
+                      />
+                      <Route
+                        path="/projects/:id/3d-model"
+                        element={
+                          <RequirePerm perm="projects.view">
+                            <Model3DPage />
                           </RequirePerm>
                         }
                       />

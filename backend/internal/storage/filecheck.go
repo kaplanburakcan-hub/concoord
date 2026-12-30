@@ -35,6 +35,7 @@ var allowedExt = map[string][]string{
 	".heif": {"image/heif", "application/octet-stream"},
 	".csv":  {"text/plain", "text/csv", "application/csv"},
 	".txt":  {"text/plain"},
+	".json": {"text/plain"}, // 3B model paketi (düz metin JSON)
 	// Ofis belgeleri ZIP tabanlıdır (docx/xlsx) → sniff "application/zip";
 	// eski format (.xls/.doc) OLE → "application/x-ole-storage" veya octet-stream.
 	".xlsx": {"application/zip", "application/octet-stream"},

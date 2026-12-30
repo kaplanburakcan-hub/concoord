@@ -419,6 +419,12 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
             </button>
           )}
           <Link
+            to={`/projects/${project.id}/3d-model`}
+            className="rounded-md border border-beton-800 px-3 py-1.5 text-sm text-beton-200 hover:border-emniyet-500"
+          >
+            3D Model görüntüle
+          </Link>
+          <Link
             to="/proje/ana-sozlesme"
             className="rounded-md border border-beton-800 px-3 py-1.5 text-sm text-beton-200 hover:border-emniyet-500"
           >
