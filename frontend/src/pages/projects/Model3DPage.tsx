@@ -17,12 +17,16 @@ export default function Model3DPage() {
   const { id = "" } = useParams();
   const { can } = useAuth();
   const canUpload = can("documents.upload");
+  const canDelete = can("documents.delete");
 
   const [doc, setDoc] = useState<DocItem | null>(null);
   const [files, setFiles] = useState<Record<string, string> | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // Mevcut model varken seçilen yeni dosya; onay kutusu işaretlenene kadar yüklenmez.
+  const [bekleyen, setBekleyen] = useState<File | null>(null);
+  const [onay, setOnay] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -53,30 +57,59 @@ export default function Model3DPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  async function yukle(file: File | undefined) {
-    if (!file || !id) return;
-    if (!file.name.toLowerCase().endsWith(".json")) { setErr("3B model paketi .json uzantılı olmalıdır."); return; }
-    if (file.size > MAX_BYTES) { setErr("Dosya 100 MB sınırını aşıyor."); return; }
+  async function sil(docId: string) {
+    await api(`/projects/${id}/documents/${docId}`, { method: "DELETE", projectId: id });
+  }
+
+  // Yeni modeli oluşturur. Mevcut model varsa önce silinir (çağıran onay almış olmalı).
+  async function yeniModelYukle(file: File, mevcut: DocItem | null) {
     setBusy(true);
     setErr(null);
     try {
-      let docId = doc?.id;
-      if (!docId) {
-        const created = await api<{ document: { id: string } }>(`/projects/${id}/documents`, {
-          method: "POST", projectId: id,
-          body: { title: "3B Model", doc_category: CATEGORY, entity_type: ENTITY, entity_id: id },
-        });
-        docId = created.document.id;
-      }
+      if (mevcut) await sil(mevcut.id);
+      const created = await api<{ document: { id: string } }>(`/projects/${id}/documents`, {
+        method: "POST", projectId: id,
+        body: { title: "3B Model", doc_category: CATEGORY, entity_type: ENTITY, entity_id: id },
+      });
       const fd = new FormData();
       fd.append("file", file);
-      await apiUpload(`/projects/${id}/documents/${docId}/versions`, fd);
+      await apiUpload(`/projects/${id}/documents/${created.document.id}/versions`, fd);
+      setBekleyen(null);
+      setOnay(false);
       await load();
     } catch (e) {
       setErr(e instanceof RequestError ? e.message : "Model yüklenemedi.");
     } finally {
       setBusy(false);
       if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+
+  function dosyaSecildi(file: File | undefined) {
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith(".json")) { setErr("3B model paketi .json uzantılı olmalıdır."); return; }
+    if (file.size > MAX_BYTES) { setErr("Dosya 100 MB sınırını aşıyor."); return; }
+    setErr(null);
+    if (doc) {
+      // Mevcut model var: kullanıcı onay kutusunu işaretleyene kadar bekle.
+      setBekleyen(file);
+      setOnay(false);
+    } else {
+      yeniModelYukle(file, null);
+    }
+  }
+
+  async function modeliSil() {
+    if (!doc || !window.confirm("3B model silinsin mi? Bu işlem geri alınamaz.")) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await sil(doc.id);
+      await load();
+    } catch (e) {
+      setErr(e instanceof RequestError ? e.message : "Model silinemedi.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -87,17 +120,47 @@ export default function Model3DPage() {
           <Link to={`/projects/${id}`} className="text-xs text-beton-400 hover:text-beton-200">← Proje Bilgileri</Link>
           <h1 className="font-display text-xl font-bold text-beton-100">3B Model</h1>
         </div>
-        {canUpload && (
-          <>
-            <input ref={fileRef} type="file" accept=".json,application/json" className="hidden"
-              onChange={(e) => yukle(e.target.files?.[0])} />
-            <button type="button" onClick={() => fileRef.current?.click()} disabled={busy}
-              className="rounded-md border border-beton-800 px-3 py-1.5 text-sm text-beton-200 hover:border-emniyet-500 disabled:opacity-50">
-              {busy ? "Yükleniyor…" : files ? "Modeli değiştir" : "Model yükle"}
+        <div className="flex items-center gap-2">
+          {canDelete && doc && (
+            <button type="button" onClick={modeliSil} disabled={busy}
+              className="rounded-md border border-red-500/40 px-3 py-1.5 text-sm text-red-400 hover:bg-red-500/10 disabled:opacity-50">
+              Model sil
             </button>
-          </>
-        )}
+          )}
+          {canUpload && (
+            <>
+              <input ref={fileRef} type="file" accept=".json,application/json" className="hidden"
+                onChange={(e) => dosyaSecildi(e.target.files?.[0])} />
+              <button type="button" onClick={() => fileRef.current?.click()} disabled={busy}
+                className="rounded-md border border-beton-800 px-3 py-1.5 text-sm text-beton-200 hover:border-emniyet-500 disabled:opacity-50">
+                {busy ? "İşleniyor…" : "Model ekle"}
+              </button>
+            </>
+          )}
+        </div>
       </div>
+
+      {bekleyen && doc && (
+        <div className="rounded-lg border border-red-500/40 p-3 text-sm text-beton-200 space-y-3">
+          <label className="flex items-start gap-2 text-xs">
+            <input type="checkbox" checked={onay} onChange={(e) => setOnay(e.target.checked)} className="mt-0.5" />
+            <span>
+              Mevcut 3B model silinip yerine "{bekleyen.name}" yüklensin. Önceki model geri alınamaz.
+            </span>
+          </label>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => { setBekleyen(null); setOnay(false); if (fileRef.current) fileRef.current.value = ""; }}
+              disabled={busy}
+              className="rounded-md border border-beton-800 px-3 py-1.5 text-xs text-beton-300 hover:bg-beton-800 disabled:opacity-50">
+              Vazgeç
+            </button>
+            <button type="button" onClick={() => yeniModelYukle(bekleyen, doc)} disabled={!onay || busy}
+              className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40">
+              Önceki modeli sil ve yükle
+            </button>
+          </div>
+        </div>
+      )}
 
       {err && <p className="text-sm text-red-400">{err}</p>}
 
@@ -116,7 +179,7 @@ export default function Model3DPage() {
       ) : (
         <div className="rounded-lg border border-beton-800 bg-beton-950 px-4 py-10 text-center text-sm text-beton-400">
           Bu proje için henüz 3B model yüklenmedi.
-          {canUpload && <> "Model yükle" ile model paketini (.json) ekleyin.</>}
+          {canUpload && <> "Model ekle" ile model paketini (.json) ekleyin.</>}
         </div>
       )}
     </div>
