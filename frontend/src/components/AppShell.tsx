@@ -400,11 +400,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
         </header>
 
         <main className="flex-1 app-canvas">
-          {/* Panel v3 sayfaları ("/" ve "/proje/ozet") kesintisiz, geniş bir
-              levha (bkz. Dashboard.tsx / ProjectSummaryPage.tsx) — diğer tüm
-              sayfalardaki max-w-6xl okunabilirlik sınırı burada gereksiz yere
-              boşluk bırakıyordu, bu yüzden bu iki sayfada kaldırıldı. */}
-          <div className={((pathname === "/" || pathname === "/proje/ozet" || pathname === "/proje/butce" || pathname === "/proje/endirekt" || pathname === "/proje/direkt" || pathname === "/proje/kesif" || pathname === "/proje/is-programi") ? "max-w-[1600px]" : "max-w-6xl") + " w-full mx-auto px-6 py-8"}>
+          {/* Tüm sayfalar aynı geniş referans genişliğinde (1600px); kullanılmayan
+              yan boşluk bırakılmaz. */}
+          <div className="max-w-[1600px] w-full mx-auto px-6 py-8">
             {children}
           </div>
         </main>
