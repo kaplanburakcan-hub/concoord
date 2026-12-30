@@ -345,7 +345,14 @@ export default function AppShell({ children }: { children: ReactNode }) {
               </span>
               <select
                 value={current?.id ?? ""}
-                onChange={(e) => select(e.target.value || null)}
+                onChange={(e) => {
+                  const id = e.target.value || null;
+                  select(id);
+                  // Proje detay sayfası (/projects/:id[/alt]) URL'deki projeyi yükler; seçim
+                  // değişince aynı alt sayfayı yeni projeyle açarak eski projede kalmayı önle.
+                  const m = /^\/projects\/[^/]+(\/.*)?$/.exec(pathname);
+                  if (id && m) nav(`/projects/${id}${m[1] ?? ""}`);
+                }}
                 className="min-w-0 w-full max-w-[220px] truncate bg-transparent border-0 outline-none text-[13px] cursor-pointer"
                 style={{ color: "var(--chrome-text)" }}
               >
