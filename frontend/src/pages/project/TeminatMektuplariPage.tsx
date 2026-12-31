@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, apiFetchBlob, apiUpload, RequestError } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
 import { useProjects } from "../ProjectContext";
+import TeminatYeterlilikUyari from "../../components/TeminatYeterlilikUyari";
 
 // Teminat Mektupları — idareye verilen banka teminat mektuplarının proje
 // bazlı takibi (Avans, Kesin, Kesin-Fiyat Farkı). Kayıt doğrudan girilir;
@@ -245,6 +246,7 @@ export default function TeminatMektuplariPage() {
   const [filterDurum, setFilterDurum] = useState<"" | Durum>("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [kontrolSayac, setKontrolSayac] = useState(0);
   const rowPdfRef = useRef<HTMLInputElement>(null);
   const [rowPdfTarget, setRowPdfTarget] = useState<string | null>(null);
 
@@ -263,6 +265,7 @@ export default function TeminatMektuplariPage() {
       }
       setDocs(map);
       setErr(null);
+      setKontrolSayac((n) => n + 1);
     } catch {
       setErr("Teminat mektupları yüklenemedi.");
     } finally {
@@ -391,6 +394,8 @@ export default function TeminatMektuplariPage() {
       </div>
 
       {err && <p className="text-red-400 text-sm mb-3">{err}</p>}
+
+      {pid && <TeminatYeterlilikUyari projectId={pid} refreshKey={kontrolSayac} />}
 
       {/* Özet kartları */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-5">

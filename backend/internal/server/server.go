@@ -709,6 +709,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			pr.With(mw.RequirePermission("projects.edit")).Post("/projects/{projectID}/guarantee-letters", guaranteeH.Create)
 			pr.With(mw.RequirePermission("projects.edit")).Patch("/projects/{projectID}/guarantee-letters/{id}", guaranteeH.Update)
 			pr.With(mw.RequirePermission("projects.edit")).Delete("/projects/{projectID}/guarantee-letters/{id}", guaranteeH.Delete)
+			pr.With(mw.RequirePermission("projects.view")).Get("/projects/{projectID}/guarantee-check", guaranteeH.Check)
 		})
 
 		// ---- Faz 19: Proje Keşfi ----

@@ -50,6 +50,7 @@ type projectDTO struct {
 	ContractorName   *string    `json:"contractor_name,omitempty"`
 	BudgetTotal      *float64   `json:"budget_total,omitempty"`
 	ContractAmount   *float64   `json:"contract_amount,omitempty"`
+	KesinTeminatOrani *float64  `json:"kesin_teminat_orani"`
 	Currency         string     `json:"currency"`
 	StartDate        *time.Time `json:"start_date,omitempty"`
 	EndDate          *time.Time `json:"end_date,omitempty"`
@@ -84,14 +85,15 @@ const projectCols = `id, code, name, location, client_name, contractor_name, bud
 	currency, start_date, end_date, status, accent_color,
 	site_handover_date, client_rep_name, site_manager_name,
 	proje_turu, toplam_insaat_alani_m2::float8, kat_blok_bilgisi,
-	ulke, il, ilce, enlem::float8, boylam::float8, row_version, created_at`
+	ulke, il, ilce, enlem::float8, boylam::float8, row_version, created_at,
+	kesin_teminat_orani::float8`
 
 func scanProject(row pgx.Row, p *projectDTO) error {
 	return row.Scan(&p.ID, &p.Code, &p.Name, &p.Location, &p.ClientName, &p.ContractorName, &p.BudgetTotal, &p.ContractAmount,
 		&p.Currency, &p.StartDate, &p.EndDate, &p.Status, &p.AccentColor,
 		&p.SiteHandoverDate, &p.ClientRepName, &p.SiteManagerName,
 		&p.ProjeTuru, &p.ToplamInsaatAlaniM2, &p.KatBlokBilgisi,
-		&p.Ulke, &p.Il, &p.Ilce, &p.Enlem, &p.Boylam, &p.RowVersion, &p.CreatedAt)
+		&p.Ulke, &p.Il, &p.Ilce, &p.Enlem, &p.Boylam, &p.RowVersion, &p.CreatedAt, &p.KesinTeminatOrani)
 }
 
 var hexColorRe = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
@@ -147,6 +149,7 @@ type createProjectReq struct {
 	ContractorName      *string  `json:"contractor_name"` // yüklenici — zorunlu
 	BudgetTotal         *float64 `json:"budget_total"`
 	ContractAmount      *float64 `json:"contract_amount"`
+	KesinTeminatOrani   *float64 `json:"kesin_teminat_orani"`
 	Currency            *string  `json:"currency"`
 	StartDate           *string  `json:"start_date"` // YYYY-MM-DD
 	EndDate             *string  `json:"end_date"`
@@ -216,6 +219,10 @@ func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
 		httpx.ValidationFailed(w, r, fields)
 		return
 	}
+	if fields := ValidateKesinTeminatOrani(req.KesinTeminatOrani); len(fields) > 0 {
+		httpx.ValidationFailed(w, r, fields)
+		return
+	}
 
 	uid, _ := auth.UserIDFrom(r.Context())
 
@@ -230,16 +237,16 @@ func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
 	err = scanProject(tx.QueryRow(r.Context(), `
 		INSERT INTO projects (code, name, location, client_name, contractor_name, budget_total, contract_amount, currency,
 			start_date, end_date, status, accent_color, site_handover_date, client_rep_name, site_manager_name,
-			proje_turu, toplam_insaat_alani_m2, kat_blok_bilgisi, ulke, il, ilce, enlem, boylam)
+			proje_turu, toplam_insaat_alani_m2, kat_blok_bilgisi, ulke, il, ilce, enlem, boylam, kesin_teminat_orani)
 		VALUES ($1,$2,$3,$4,NULLIF($5,''),$6,$7,$8, NULLIF($9,'')::date, NULLIF($10,'')::date, $11, NULLIF($12,''),
 			NULLIF($13,'')::date, NULLIF($14,''), NULLIF($15,''), NULLIF($16,''), $17, NULLIF($18,''),
-			NULLIF($19,''), NULLIF($20,''), NULLIF($21,''), $22, $23)
+			NULLIF($19,''), NULLIF($20,''), NULLIF($21,''), $22, $23, $24)
 		RETURNING `+projectCols,
 		req.Code, req.Name, req.Location, req.ClientName, strings.TrimSpace(strDeref(req.ContractorName)), req.BudgetTotal, req.ContractAmount, currency,
 		strDeref(req.StartDate), strDeref(req.EndDate), status, strDeref(req.AccentColor),
 		strDeref(req.SiteHandoverDate), strDeref(req.ClientRepName), strDeref(req.SiteManagerName),
 		strDeref(req.ProjeTuru), req.ToplamInsaatAlaniM2, strDeref(req.KatBlokBilgisi),
-		strDeref(req.Ulke), strDeref(req.Il), strDeref(req.Ilce), req.Enlem, req.Boylam), &p)
+		strDeref(req.Ulke), strDeref(req.Il), strDeref(req.Ilce), req.Enlem, req.Boylam, req.KesinTeminatOrani), &p)
 	if err != nil {
 		if isUniqueViolation(err) {
 			httpx.Error(w, r, http.StatusConflict, httpx.CodeConflict, "Bu proje kodu zaten kullanımda.", nil)
@@ -344,6 +351,7 @@ type updateProjectReq struct {
 	ContractorName      *string  `json:"contractor_name"`
 	BudgetTotal         *float64 `json:"budget_total"`
 	ContractAmount      *float64 `json:"contract_amount"`
+	KesinTeminatOrani   *float64 `json:"kesin_teminat_orani"`
 	Currency            *string  `json:"currency"`
 	StartDate           *string  `json:"start_date"`
 	EndDate             *string  `json:"end_date"`
@@ -491,6 +499,14 @@ func (h *Handler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		httpx.ValidationFailed(w, r, fields)
 		return
 	}
+	kesinOran := before.KesinTeminatOrani
+	if req.KesinTeminatOrani != nil {
+		kesinOran = req.KesinTeminatOrani
+	}
+	if fields := ValidateKesinTeminatOrani(kesinOran); len(fields) > 0 {
+		httpx.ValidationFailed(w, r, fields)
+		return
+	}
 	accentColor := before.AccentColor
 	if req.AccentColor != nil {
 		trimmed := strings.TrimSpace(*req.AccentColor)
@@ -578,6 +594,7 @@ func (h *Handler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 			site_handover_date=NULLIF($12,'')::date, client_rep_name=NULLIF($13,''), site_manager_name=NULLIF($14,''),
 			proje_turu=$15, toplam_insaat_alani_m2=$16, kat_blok_bilgisi=$17,
 			ulke=$18, il=$19, ilce=$20, enlem=$21, boylam=$22,
+			kesin_teminat_orani=$24,
 			row_version=row_version+1
 		WHERE id=$1
 		RETURNING `+projectCols,
@@ -585,7 +602,7 @@ func (h *Handler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		strDeref(req.StartDate), strDeref(req.EndDate), status, accentColor,
 		siteHandoverDate, clientRepName, siteManagerName,
 		projeTuru, toplamAlan, katBlok,
-		ulke, il, ilce, enlem, boylam, contractorName), &after)
+		ulke, il, ilce, enlem, boylam, contractorName, kesinOran), &after)
 	if err != nil {
 		httpx.Internal(w, r)
 		return

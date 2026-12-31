@@ -13,6 +13,7 @@ export type Project = {
   budget_total?: number;
   budget_from_revision?: boolean; // bütçe revizyonu var: künyede kilitli
   contract_amount?: number;
+  kesin_teminat_orani?: number | null; // % — künyede zorunlu
   currency: string;
   start_date?: string;
   end_date?: string;

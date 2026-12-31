@@ -108,3 +108,15 @@ func ValidateDates(start, end string) map[string]string {
 	}
 	return f
 }
+
+// ValidateKesinTeminatOrani — kesin teminat oranı (%) proje künyesinde
+// zorunludur ve 0 ile 100 arasında olmalıdır. Nil = eksik.
+func ValidateKesinTeminatOrani(oran *float64) map[string]string {
+	f := map[string]string{}
+	if oran == nil {
+		f["kesin_teminat_orani"] = "zorunlu (kesin teminat mektubu oranı %)"
+	} else if *oran <= 0 || *oran > 100 {
+		f["kesin_teminat_orani"] = "0 ile 100 arasında olmalı"
+	}
+	return f
+}

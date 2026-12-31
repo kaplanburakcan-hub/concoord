@@ -213,7 +213,7 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
   const [projeTuruCustom, setProjeTuruCustom] = useState(
     !!project.proje_turu && !PROJE_TURU_KATALOG.includes(project.proje_turu)
   );
-  const [tutar, setTutar] = useState({ contract_amount: "", budget_total: "" });
+  const [tutar, setTutar] = useState({ contract_amount: "", budget_total: "", kesin_teminat_orani: "" });
   const { can } = useAuth();
   const canVergi = can("contracts.edit_main");
   const [vergi, setVergi] = useState<Vergi>(BOS_VERGI);
@@ -243,7 +243,8 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
     // Sunucu tarihi saatli döner; tarih kutusu yalnız YYYY-MM-DD gösterir.
     setF({ ...project, ulke: project.ulke || TURKIYE, site_handover_date: project.site_handover_date?.slice(0, 10),
       start_date: project.start_date?.slice(0, 10), end_date: project.end_date?.slice(0, 10) });
-    setTutar({ contract_amount: amountToInput(project.contract_amount), budget_total: amountToInput(project.budget_total) });
+    setTutar({ contract_amount: amountToInput(project.contract_amount), budget_total: amountToInput(project.budget_total),
+      kesin_teminat_orani: project.kesin_teminat_orani != null ? String(project.kesin_teminat_orani) : "" });
     setVergiDegisti(false);
     vergiYukle();
     setErr(null);
@@ -287,6 +288,7 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
           status: f.status,
           budget_total: project.budget_from_revision || tutar.budget_total === "" ? undefined : trToNumber(tutar.budget_total),
           contract_amount: tutar.contract_amount === "" ? undefined : trToNumber(tutar.contract_amount),
+          kesin_teminat_orani: tutar.kesin_teminat_orani === "" ? undefined : trToNumber(tutar.kesin_teminat_orani),
           accent_color: f.accent_color ?? "",
           start_date: f.start_date ?? "",
           end_date: f.end_date ?? "",
@@ -507,6 +509,10 @@ function Kunye({ project, canEdit, onSaved }: { project: Project; canEdit: boole
       <Field label="Sözleşme Bedeli">
         <MoneyInput testId="contract_amount" className={inp} value={tutar.contract_amount}
           onChange={(v) => setTutar((t) => ({ ...t, contract_amount: v }))} />
+      </Field>
+      <Field label="Kesin Teminat Oranı (%)" error={fieldErr.kesin_teminat_orani}>
+        <input data-testid="kesin_teminat_orani" className={inp} inputMode="decimal" value={tutar.kesin_teminat_orani}
+          onChange={(e) => setTutar((t) => ({ ...t, kesin_teminat_orani: e.target.value }))} />
       </Field>
       <Field label="Yapım Bütçesi" error={fieldErr.budget_total}>
         <MoneyInput testId="budget_total" className={`${inp} disabled:opacity-50 disabled:cursor-not-allowed`}

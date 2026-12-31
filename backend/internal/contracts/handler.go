@@ -3,6 +3,7 @@
 package contracts
 
 import (
+	"github.com/ipks/ipks/backend/internal/guarantees"
 	"encoding/json"
 	"net/http"
 
@@ -276,7 +277,12 @@ func (h *Handler) Upsert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpx.JSON(w, http.StatusOK, map[string]any{"id": id})
+	// Sözleşme bedeli revize edildiyse teminat yeterliliğini hemen yeniden hesapla.
+	kontrol, kerr := guarantees.Hesapla(r.Context(), h.db, pid.String())
+	if kerr != nil {
+		kontrol = guarantees.Sonuc{}
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"id": id, "teminat_kontrol": kontrol})
 }
 
 // KesinKabulTarihi — projenin Kesin Kabul tarihini döner (Yer Teslim +

@@ -4,6 +4,7 @@ import { useAuth } from "../../auth/AuthContext";
 import { useProjects } from "../ProjectContext";
 import OranInput from "../../components/OranInput";
 import { vergiGovdesi } from "../../components/TaxFields";
+import TeminatYeterlilikUyari from "../../components/TeminatYeterlilikUyari";
 
 // ── Stil sabitleri ────────────────────────────────────────────────────────────
 const inpBase =
@@ -137,6 +138,7 @@ export default function AnaSozlesmePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [kontrolSayac, setKontrolSayac] = useState(0);
   const [err, setErr] = useState<string | null>(null);
   const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
   const [notFound, setNotFound] = useState(false);
@@ -351,6 +353,7 @@ export default function AnaSozlesmePage() {
       });
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
+      setKontrolSayac((n) => n + 1);
       await load(true); // meta (is_locked/updated_by) + mode="view" tazelenir
     } catch (e) {
       if (e instanceof RequestError && e.api?.details) {
@@ -379,6 +382,8 @@ export default function AnaSozlesmePage() {
 
   return (
     <div className="mx-auto p-6 space-y-8">
+
+      {pid && <TeminatYeterlilikUyari projectId={pid} refreshKey={kontrolSayac} />}
 
       {/* Başlık */}
       <div className="flex items-center justify-between">

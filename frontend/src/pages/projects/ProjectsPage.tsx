@@ -137,6 +137,7 @@ function NewProjectForm({ onCreated }: { onCreated: (id: string) => void }) {
   const [konum, setKonum] = useState<Konum>({ ulke: TURKIYE, il: "", ilce: "" });
   // Tutar alanları binlik ayraçlı metin olarak tutulur; boşsa gönderilmez.
   const [amounts, setAmounts] = useState({ contract_amount: "", budget_total: "" });
+  const [kesinOran, setKesinOran] = useState("");
   const [vergi, setVergi] = useState<Vergi>(BOS_VERGI);
   // Vergi alanlarına hiç dokunulmadıysa Ana Sözleşme kaydı açılmaz.
   const [vergiDegisti, setVergiDegisti] = useState(false);
@@ -145,6 +146,11 @@ function NewProjectForm({ onCreated }: { onCreated: (id: string) => void }) {
 
   async function submit() {
     setErr(null);
+    const oran = trToNumber(kesinOran);
+    if (!kesinOran.trim() || !(oran > 0 && oran <= 100)) {
+      setErr("Kesin teminat oranı zorunlu (0 ile 100 arasında, %).");
+      return;
+    }
     setBusy(true);
     try {
       const body: Record<string, unknown> = {
@@ -155,6 +161,7 @@ function NewProjectForm({ onCreated }: { onCreated: (id: string) => void }) {
         location: konumMetni(konum.ulke, konum.il.trim(), konum.ilce),
       };
       if (amounts.contract_amount !== "") body.contract_amount = trToNumber(amounts.contract_amount);
+      body.kesin_teminat_orani = oran;
       if (amounts.budget_total !== "") body.budget_total = trToNumber(amounts.budget_total);
       if (vergiDegisti) body.vergi = vergiGovdesi(vergi);
       const res = await api<{ project: Project }>("/projects", { method: "POST", body });
@@ -194,6 +201,11 @@ function NewProjectForm({ onCreated }: { onCreated: (id: string) => void }) {
         <label className="block text-xs text-beton-400 mb-1">Sözleşme bedeli</label>
         <MoneyInput testId="contract_amount" className={inputCls} value={amounts.contract_amount}
           onChange={(v) => setAmounts((a) => ({ ...a, contract_amount: v }))} />
+      </div>
+      <div>
+        <label className="block text-xs text-beton-400 mb-1">Kesin teminat oranı (%) *</label>
+        <input data-testid="kesin_teminat_orani" className={inputCls} inputMode="decimal" value={kesinOran}
+          onChange={(e) => setKesinOran(e.target.value)} placeholder="ör. 6" />
       </div>
       <div>
         <label className="block text-xs text-beton-400 mb-1">Yapım bütçesi</label>

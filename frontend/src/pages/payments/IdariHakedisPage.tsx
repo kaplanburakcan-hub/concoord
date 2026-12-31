@@ -8,6 +8,7 @@ import {
   type Avans, type AvansBody, type KalanAvans,
 } from "./idariAvans";
 import { odemeEtiketi, tahsilEdildi } from "./tahsilDurumu";
+import TeminatYeterlilikUyari from "../../components/TeminatYeterlilikUyari";
 
 // Nakit Akış Faz D — İdari Hakedişler: idare (işveren) tarafından ana
 // yükleniciye ödenen hakedişler, nakit akışının tek "in" (giriş) kaynağı.
@@ -693,6 +694,7 @@ export default function IdariHakedisPage() {
 
   return (
     <div className="mx-auto space-y-4">
+      {pid && <TeminatYeterlilikUyari projectId={pid} />}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-beton-100">İdari Hakedişler</h1>
