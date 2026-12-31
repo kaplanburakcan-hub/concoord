@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import DurumKutusu from "./DurumKutusu";
 
 // Kesin teminat yeterlilik uyarısı. Kural (KDV hariç):
 //   (Sözleşme bedeli + Fiyat farkı) × kesin teminat oranı
 //   ≤ aktif kesin mektuplar + aktif fiyat farkı mektupları
 // Sonuç backend'de (GET /projects/{id}/guarantee-check) hesaplanır; burada
-// yalnızca gösterilir. refreshKey değişince yeniden sorgulanır (örn. sözleşme
-// kaydedilince).
+// yalnızca gösterilir. refreshKey değişince yeniden sorgulanır.
 
 type Sonuc = {
   durum: "yeterli" | "eksik" | "veri_eksik";
@@ -38,27 +38,27 @@ export default function TeminatYeterlilikUyari({ projectId, refreshKey = 0 }: { 
 
   if (s.durum === "yeterli") {
     return (
-      <div className="rounded-lg border border-green-500/40 bg-green-500/10 px-4 py-2.5 text-sm text-green-300 mb-4">
-        ✓ Kesin teminat yeterli — gerekli {tr(s.gerekli)} ₺, mevcut {tr(s.mevcut_toplam)} ₺.
-      </div>
+      <DurumKutusu ton="ok" baslik={`✓ Kesin teminat yeterli`}>
+        Gerekli {tr(s.gerekli)} ₺ · Mevcut {tr(s.mevcut_toplam)} ₺
+      </DurumKutusu>
     );
   }
 
-  const kritik = s.durum === "eksik";
-  return (
-    <div className={`rounded-lg border px-4 py-3 text-sm mb-4 ${kritik ? "border-red-500/40 bg-red-500/10 text-red-200" : "border-yellow-500/40 bg-yellow-500/10 text-yellow-200"}`}>
-      <div className="font-semibold mb-1">
-        {kritik ? `⚠ Kesin teminat yetersiz — ${tr(s.eksik)} ₺ eksik` : "⚠ Kesin teminat kontrol edilemedi"}
-      </div>
-      {kritik && (
-        <div className="text-xs opacity-90 mb-1">
+  if (s.durum === "eksik") {
+    return (
+      <DurumKutusu ton="tehlike" baslik={`⚠ Kesin teminat yetersiz — ${tr(s.eksik)} ₺ eksik`}>
+        <div>
           Gerekli {tr(s.gerekli)} ₺ · Mevcut {tr(s.mevcut_toplam)} ₺
           {s.kesin_teminat_orani != null && <> · Oran %{s.kesin_teminat_orani}</>}
         </div>
-      )}
-      <ul className="list-disc pl-5 text-xs space-y-0.5">
-        {s.uyarilar.map((u, i) => <li key={i}>{u}</li>)}
-      </ul>
-    </div>
+        {s.uyarilar.map((u, i) => <div key={i}>• {u}</div>)}
+      </DurumKutusu>
+    );
+  }
+
+  return (
+    <DurumKutusu ton="uyari" baslik="⚠ Kesin teminat kontrol edilemedi">
+      {s.uyarilar.map((u, i) => <div key={i}>• {u}</div>)}
+    </DurumKutusu>
   );
 }

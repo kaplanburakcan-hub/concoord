@@ -810,7 +810,7 @@ export default function DailyReportFormPage() {
         <p className="text-xs text-beton-500">Kaybedilen süreyi nedenine göre girin. Gecikme yoksa bu bölüm boş kalır.</p>
         {!readOnly && canEdit && !weatherHintDismissed && !delays.some((d) => d.reason_code === "Hava") &&
           ((precipMM ?? 0) >= RAIN_SUGGEST_MM || (windKph ?? 0) >= WIND_SUGGEST_KPH) && (
-          <div className="rounded-md border border-sky-500/40 bg-sky-500/10 p-3 text-xs text-sky-200 flex flex-wrap items-center gap-2">
+          <div className="rounded-md border border-sky-500/40 bg-sky-500/10 p-3 text-xs text-sky-400 flex flex-wrap items-center gap-2">
             <span className="flex-1">
               Hava koşulları çalışmayı etkilemiş olabilir
               {(precipMM ?? 0) >= RAIN_SUGGEST_MM ? ` (yağış ${precipMM} mm)` : ""}
@@ -1324,7 +1324,7 @@ function ReadOnlyView({
       )}
 
       {detail.issue_flagged && (
-        <div className="rounded-md border border-red-500/40 bg-red-500/10 px-4 py-2 text-xs text-red-200">
+        <div className="rounded-md border border-red-500/40 bg-red-500/10 px-4 py-2 text-xs text-red-400">
           Bu rapor sorun olarak işaretlendi.
         </div>
       )}

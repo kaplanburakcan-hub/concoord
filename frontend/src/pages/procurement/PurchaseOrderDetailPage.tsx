@@ -479,7 +479,7 @@ export default function PurchaseOrderDetailPage() {
               <input ref={fileRef} type="file" accept="image/*" capture="environment"
                 onChange={(e) => setHasNoteFile(!!e.target.files?.length)}
                 className={"mt-1 block w-full text-xs file:mr-2 file:rounded file:border-0 file:px-2 file:py-1 " +
-                  (hasNoteFile ? "text-green-300 file:bg-green-500/20 file:text-green-200"
+                  (hasNoteFile ? "text-green-300 file:bg-green-500/20 file:text-green-400"
                                : "text-beton-400 file:bg-beton-800 file:text-beton-200")} />
             </label>
             <label className="text-xs text-beton-300">
@@ -487,7 +487,7 @@ export default function PurchaseOrderDetailPage() {
               <input ref={matFileRef} type="file" accept="image/*" capture="environment"
                 onChange={(e) => setHasMatFile(!!e.target.files?.length)}
                 className={"mt-1 block w-full text-xs file:mr-2 file:rounded file:border-0 file:px-2 file:py-1 " +
-                  (hasMatFile ? "text-green-300 file:bg-green-500/20 file:text-green-200"
+                  (hasMatFile ? "text-green-300 file:bg-green-500/20 file:text-green-400"
                               : "text-beton-400 file:bg-beton-800 file:text-beton-200")} />
             </label>
           </div>
