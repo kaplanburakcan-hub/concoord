@@ -170,7 +170,7 @@ export default function Model3DPage() {
         <iframe
           key={doc?.id + ":" + doc?.latest_version}
           ref={iframeRef}
-          src="/3d/viewer.html"
+          src={files["model/pos.txt"] !== undefined ? "/3d/viewer-aselsan.html" : "/3d/viewer.html"}
           title="3B Model görüntüleyici"
           className="w-full rounded-lg border border-beton-800 bg-beton-950"
           style={{ height: "calc(100vh - 220px)", minHeight: 520 }}

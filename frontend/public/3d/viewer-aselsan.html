@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="UTF-8"><title>3B Model</title>
+<style>
+/* Düzen: solda katman paneli (pafta lejantı gibi), sağda 3B görünüş; dar ekranda görünüş üstte, panel altta kayar */
+:root{--bg:#eef0f2;--panel:#ffffff;--fg:#17202b;--mute:#5c6875;--line:#cfd5db;--accent:#1f4e9c;--scene:#dfe5ea;--chip:#e6eaee;--disp:'Barlow Condensed','Arial Narrow',Arial,sans-serif;--body:'Barlow',Arial,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12161b;--panel:#1b2129;--fg:#e6eaee;--mute:#9aa6b2;--line:#2f3843;--accent:#7fa8ea;--scene:#0f1317;--chip:#262e38;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#12161b;--panel:#1b2129;--fg:#e6eaee;--mute:#9aa6b2;--line:#2f3843;--accent:#7fa8ea;--scene:#0f1317;--chip:#262e38;color-scheme:dark}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px;line-height:1.4}
+.app{height:100%;display:grid;grid-template-columns:340px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 24px;align-items:baseline;border-bottom:2px solid var(--fg);padding-block:10px 8px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{font-family:var(--disp);font-weight:600;font-size:26px;line-height:1.1;margin:0}
+header p{margin:0;color:var(--mute);font-size:14px}
+aside{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;min-height:0;padding-block:12px 20px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:14px;display:flex;flex-direction:column;gap:14px}
+.view{position:relative;min-width:0;min-height:0;background:var(--scene);overflow:hidden}
+.view canvas{display:block;width:100%;height:100%;touch-action:none}
+h2{font-family:var(--disp);font-weight:600;font-size:17px;letter-spacing:.06em;text-transform:uppercase;margin:0;color:var(--mute);display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.grp{display:flex;flex-direction:column;gap:2px}
+.row{display:grid;grid-template-columns:18px 14px minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:3px 0}
+.row label{min-width:0;cursor:pointer}
+.sw{width:14px;height:14px;border-radius:2px;border:1px solid var(--line)}
+.n{color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums}
+button,select{font:inherit;color:var(--fg);background:var(--chip);border:1px solid var(--line);border-radius:3px;padding:4px 10px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.on{background:var(--accent);color:var(--panel);border-color:var(--accent)}
+.solo{padding:0 6px;font-size:12px;line-height:18px;color:var(--mute)}
+.mini{padding:0 6px;font-size:12px;line-height:18px;font-family:var(--body);text-transform:none;letter-spacing:0}
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ctl{display:grid;grid-template-columns:auto minmax(0,1fr) 54px;gap:8px;align-items:center}
+.ctl output{font-variant-numeric:tabular-nums;text-align:right;color:var(--mute)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px;margin:0}
+.chk{display:flex;gap:8px;align-items:center}
+#info{position:absolute;left:12px;bottom:12px;width:min(440px,calc(100% - 24px));max-height:calc(100% - 24px);box-sizing:border-box;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);padding:10px 12px;font-size:14px}
+#info h3{margin:0 30px 4px 0;font-size:16px;font-weight:600}
+#info h4{margin:10px 0 2px;font-family:var(--disp);font-size:14px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+#info dl{display:grid;grid-template-columns:auto 1fr;gap:1px 10px;margin:0}
+#info dt{color:var(--mute)}#info dd{margin:0;overflow-wrap:anywhere}
+#info .x{position:absolute;right:6px;top:6px;padding:0 8px;line-height:24px}
+#info details{margin-top:10px;border-top:2px solid var(--fg);padding-top:6px}
+#info summary{cursor:pointer;font-weight:600;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+#info summary::before{content:"+";display:inline-block;width:14px;color:var(--accent)}
+#info details[open] summary::before{content:"−"}
+#info summary span.t{flex:1}
+#info .note{margin:6px 0 0;color:var(--mute);font-size:13px}
+#info .note.warn{color:#b3261e}
+#find{display:flex;gap:6px}#find input{flex:1;min-width:0;padding:6px 8px;border:1px solid var(--line,#c9ced4);border-radius:6px;font:inherit;background:transparent;color:inherit}#findMsg{font-size:12px;color:var(--mute);margin:4px 0 0}
+#info .sec{margin:10px 0 0;font-size:12px;font-weight:600;color:var(--accent)}
+.it{border-top:1px solid var(--line);padding:5px 0;margin-top:4px}
+.it .pz{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums;display:flex;justify-content:space-between;gap:8px}
+.it .tn{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+.it .tn.open{display:block}
+.it .ak{font-size:12px;color:var(--mute)}
+.it .q{font-size:13px;font-variant-numeric:tabular-nums;display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;margin-top:2px}
+.it .q b{font-weight:600}
+#views{position:absolute;right:max(12px,env(safe-area-inset-right,0px));top:12px;display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+#msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:16px;text-align:center;padding:16px}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#labels span{position:absolute;pointer-events:auto;cursor:pointer;transform:translate(-50%,-50%);font-size:11px;line-height:1.15;font-weight:600;color:#10161d;background:rgba(255,255,255,.82);padding:1px 5px;border-radius:2px;white-space:nowrap;max-width:190px;overflow:hidden;text-overflow:ellipsis}
+.hint{color:var(--mute);font-size:13px;margin:0}
+@media (max-width:760px){.app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 52% minmax(0,1fr)}.view{grid-row:2}aside{grid-row:3;border-right:0;border-top:1px solid var(--line);padding-right:max(16px,env(safe-area-inset-right,0px))}}
+</style>
+<div class="app">
+<header><h1>Aselsan AKM Faz-6 · Katmanlı 3B model</h1><p>Bina 1108 ve 1109. Katmanları açıp kapatın, kesit alın, bir elemana tıklayıp metrajını ve yapılacak imalatları görün. Kalıp rezervasyonları ve Roxtec geçişleri ayrı katmanlardadır. Gerçekçi görünüm gölge, malzeme ve gökyüzü ışığını açar.</p></header>
+<aside>
+  <div class="grp"><h2>Bina</h2><div class="bar" id="blds"><button data-i="0" class="on" aria-pressed="true">Bina 1108</button><button data-i="1" class="on" aria-pressed="true">Bina 1109</button><button data-i="2" class="on" aria-pressed="true">Saha</button></div></div>
+  <div class="grp"><h2>Görünüm</h2>
+    <div class="bar"><button id="cRoof" class="on" aria-pressed="true">Çatıyı gizle</button><button id="cCeil" aria-pressed="false">Tavanları göster</button><button id="cXray" aria-pressed="false">Yapıyı saydamlaştır</button><button id="cLab" class="on" aria-pressed="true">Mahal adları</button><button id="cReal" class="on" aria-pressed="true">Gerçekçi görünüm</button></div>
+    <div class="bar" id="sunBar"><span>Güneş yönü</span><input type="range" id="sunAz" min="0" max="360" step="1" value="323" aria-label="Güneş yönü"></div>
+    <div class="bar"><span>Renk</span><button id="cMat" class="on">Malzeme</button><button id="cLay">Katman</button></div>
+    <div class="ctl"><select id="cutMode" aria-label="Kesit yönü"><option value="">Kesit yok</option><option value="h">Yatay kesit</option><option value="x">Düşey, batıdan</option><option value="y">Düşey, güneyden</option></select><input id="cut" type="range" min="0" max="100" value="50" aria-label="Kesit konumu" disabled=""><output id="cutv"></output></div>
+  </div>
+  <div class="grp"><h2>Rezervasyon bul</h2><form id="find"><input id="findQ" placeholder="No, örn. 1108-D-120" aria-label="Rezervasyon numarası"><button class="mini" type="submit">Bul</button></form><p id="findMsg">Perde delikleri ve Roxtec geçişleri numarasıyla bulunur. Duvar içindekileri görmek için "Yapıyı saydamlaştır" düğmesini açın.</p></div>
+  <div class="grp"><h2>Katmanlar <span class="bar"><button class="mini" id="all">Tümü</button><button class="mini" id="none">Hiçbiri</button></span></h2><div id="layers"><h2 style="margin-top: 10px; font-size: 14px;">Yapı</h2><div class="row"><input type="checkbox" id="ly0" data-i="0"><span class="sw" style="background:rgb(115,107,102)"></span><label for="ly0">Temel, radye ve galeri duvarları</label><span class="n">50</span><button class="solo" data-i="0" aria-label="Yalnız Temel, radye ve galeri duvarları">Yalnız</button></div><div class="row"><input type="checkbox" id="ly1" data-i="1"><span class="sw" style="background:rgb(204,194,173)"></span><label for="ly1">Dış duvarlar (betonarme)</label><span class="n">89</span><button class="solo" data-i="1" aria-label="Yalnız Dış duvarlar (betonarme)">Yalnız</button></div><div class="row"><input type="checkbox" id="ly2" data-i="2"><span class="sw" style="background:rgb(158,163,173)"></span><label for="ly2">İç duvarlar (betonarme)</label><span class="n">119</span><button class="solo" data-i="2" aria-label="Yalnız İç duvarlar (betonarme)">Yalnız</button></div><div class="row"><input type="checkbox" id="ly3" data-i="3"><span class="sw" style="background:rgb(107,140,143)"></span><label for="ly3">Zemin döşemesi ve kaplaması</label><span class="n">3</span><button class="solo" data-i="3" aria-label="Yalnız Zemin döşemesi ve kaplaması">Yalnız</button></div><div class="row"><input type="checkbox" id="ly4" data-i="4"><span class="sw" style="background:rgb(140,133,128)"></span><label for="ly4">Çatı döşemesi</label><span class="n">3</span><button class="solo" data-i="4" aria-label="Yalnız Çatı döşemesi">Yalnız</button></div><div class="row"><input type="checkbox" id="ly5" data-i="5"><span class="sw" style="background:rgb(179,168,148)"></span><label for="ly5">Çatı kaplaması (çakıl)</label><span class="n">3</span><button class="solo" data-i="5" aria-label="Yalnız Çatı kaplaması (çakıl)">Yalnız</button></div><div class="row"><input type="checkbox" id="ly6" data-i="6"><span class="sw" style="background:rgb(219,204,168)"></span><label for="ly6">Parapet ve harpuşta</label><span class="n">3</span><button class="solo" data-i="6" aria-label="Yalnız Parapet ve harpuşta">Yalnız</button></div><h2 style="margin-top: 10px; font-size: 14px;">Mimari</h2><div class="row"><input type="checkbox" id="ly7" data-i="7"><span class="sw" style="background:rgb(230,230,219)"></span><label for="ly7">Tavan</label><span class="n">95</span><button class="solo" data-i="7" aria-label="Yalnız Tavan">Yalnız</button></div><div class="row"><input type="checkbox" id="ly8" data-i="8"><span class="sw" style="background:rgb(230,184,38)"></span><label for="ly8">Süpürgelik ve zemin işaretleri</label><span class="n">94</span><button class="solo" data-i="8" aria-label="Yalnız Süpürgelik ve zemin işaretleri">Yalnız</button></div><div class="row"><input type="checkbox" id="ly9" data-i="9"><span class="sw" style="background:rgb(38,89,191)"></span><label for="ly9">Kapılar</label><span class="n">110</span><button class="solo" data-i="9" aria-label="Yalnız Kapılar">Yalnız</button></div><div class="row"><input type="checkbox" id="ly10" data-i="10"><span class="sw" style="background:rgb(77,166,191)"></span><label for="ly10">Sundurmalar</label><span class="n">34</span><button class="solo" data-i="10" aria-label="Yalnız Sundurmalar">Yalnız</button></div><div class="row"><input type="checkbox" id="ly11" data-i="11"><span class="sw" style="background:rgb(140,153,158)"></span><label for="ly11">Gemici merdivenleri</label><span class="n">5</span><button class="solo" data-i="11" aria-label="Yalnız Gemici merdivenleri">Yalnız</button></div><div class="row"><input type="checkbox" id="ly12" data-i="12"><span class="sw" style="background:rgb(184,199,204)"></span><label for="ly12">Yardımcı ünite odaları (sandviç panel)</label><span class="n">2</span><button class="solo" data-i="12" aria-label="Yalnız Yardımcı ünite odaları (sandviç panel)">Yalnız</button></div><h2 style="margin-top: 10px; font-size: 14px;">Tesisat (temsili)</h2><div class="row"><input type="checkbox" id="ly13" data-i="13"><span class="sw" style="background:rgb(51,158,107)"></span><label for="ly13">Mekanik: santral, fan, baca, dış ünite</label><span class="n">131</span><button class="solo" data-i="13" aria-label="Yalnız Mekanik: santral, fan, baca, dış ünite">Yalnız</button></div><div class="row"><input type="checkbox" id="ly14" data-i="14"><span class="sw" style="background:rgb(64,128,217)"></span><label for="ly14">Boru hatları</label><span class="n">126</span><button class="solo" data-i="14" aria-label="Yalnız Boru hatları">Yalnız</button></div><div class="row"><input type="checkbox" id="ly15" data-i="15"><span class="sw" style="background:rgb(89,179,230)"></span><label for="ly15">Yağmur inişleri</label><span class="n">14</span><button class="solo" data-i="15" aria-label="Yalnız Yağmur inişleri">Yalnız</button></div><div class="row"><input type="checkbox" id="ly16" data-i="16"><span class="sw" style="background:rgb(217,38,31)"></span><label for="ly16">Yangın tesisatı (sprinkler hattı)</label><span class="n">61</span><button class="solo" data-i="16" aria-label="Yalnız Yangın tesisatı (sprinkler hattı)">Yalnız</button></div><div class="row"><input type="checkbox" id="ly17" data-i="17"><span class="sw" style="background:rgb(250,209,51)"></span><label for="ly17">Aydınlatma</label><span class="n">276</span><button class="solo" data-i="17" aria-label="Yalnız Aydınlatma">Yalnız</button></div><div class="row"><input type="checkbox" id="ly18" data-i="18"><span class="sw" style="background:rgb(242,128,38)"></span><label for="ly18">Kablo tavaları</label><span class="n">71</span><button class="solo" data-i="18" aria-label="Yalnız Kablo tavaları">Yalnız</button></div><div class="row"><input type="checkbox" id="ly19" data-i="19"><span class="sw" style="background:rgb(140,89,179)"></span><label for="ly19">Paratoner</label><span class="n">6</span><button class="solo" data-i="19" aria-label="Yalnız Paratoner">Yalnız</button></div><h2 style="margin-top: 10px; font-size: 14px;">Donatı (temsili)</h2><div class="row"><input type="checkbox" id="ly20" data-i="20"><span class="sw" style="background:rgb(179,77,140)"></span><label for="ly20">Proses ve laboratuvar ekipmanı</label><span class="n">46</span><button class="solo" data-i="20" aria-label="Yalnız Proses ve laboratuvar ekipmanı">Yalnız</button></div><div class="row"><input type="checkbox" id="ly21" data-i="21"><span class="sw" style="background:rgb(153,115,77)"></span><label for="ly21">Mobilya</label><span class="n">84</span><button class="solo" data-i="21" aria-label="Yalnız Mobilya">Yalnız</button></div><h2 style="margin-top: 10px; font-size: 14px;">Saha (temsili)</h2><div class="row"><input type="checkbox" id="ly22" data-i="22"><span class="sw" style="background:rgb(168,168,163)"></span><label for="ly22">Saha betonu ve yollar</label><span class="n">35</span><button class="solo" data-i="22" aria-label="Yalnız Saha betonu ve yollar">Yalnız</button></div><div class="row"><input type="checkbox" id="ly23" data-i="23"><span class="sw" style="background:rgb(133,143,92)"></span><label for="ly23">Zemin ve toprak seddeler</label><span class="n">1</span><button class="solo" data-i="23" aria-label="Yalnız Zemin ve toprak seddeler">Yalnız</button></div><div class="row"><input type="checkbox" id="ly24" data-i="24"><span class="sw" style="background:rgb(128,133,140)"></span><label for="ly24">Çevre çiti</label><span class="n">1</span><button class="solo" data-i="24" aria-label="Yalnız Çevre çiti">Yalnız</button></div><h2 style="margin-top: 10px; font-size: 14px;">Rezervasyon ve geçişler</h2><div class="row"><input type="checkbox" id="ly25" data-i="25"><span class="sw" style="background:rgb(13,115,242)"></span><label for="ly25">Perde deliği (alt kotu belli)</label><span class="n">39</span><button class="solo" data-i="25" aria-label="Yalnız Perde deliği (alt kotu belli)">Yalnız</button></div><div class="row"><input type="checkbox" id="ly26" data-i="26"><span class="sw" style="background:rgb(245,153,10)"></span><label for="ly26">Perde deliği (alt kotu paftada yok, şerit temsili)</label><span class="n">647</span><button class="solo" data-i="26" aria-label="Yalnız Perde deliği (alt kotu paftada yok, şerit temsili)">Yalnız</button></div><div class="row"><input type="checkbox" id="ly27" data-i="27"><span class="sw" style="background:rgb(217,26,26)"></span><label for="ly27">Roxtec çerçeve GH 2x1 (Akana)</label><span class="n">51</span><button class="solo" data-i="27" aria-label="Yalnız Roxtec çerçeve GH 2x1 (Akana)">Yalnız</button></div><div class="row"><input type="checkbox" id="ly28" data-i="28"><span class="sw" style="background:rgb(148,38,199)"></span><label for="ly28">Roxtec tekli conta RS 68 (Akana)</label><span class="n">54</span><button class="solo" data-i="28" aria-label="Yalnız Roxtec tekli conta RS 68 (Akana)">Yalnız</button></div><h2 style="margin-top: 10px; font-size: 14px;">Mahaller</h2><div class="row"><input type="checkbox" id="ly29" data-i="29"><span class="sw" style="background:rgb(102,153,230)"></span><label for="ly29">Mahaller (oda hacimleri)</label><span class="n">95</span><button class="solo" data-i="29" aria-label="Yalnız Mahaller (oda hacimleri)">Yalnız</button></div></div></div>
+  <p class="hint">Sol tuşla döndürün, sağ tuşla kaydırın, tekerlekle yaklaşın. Telefonda tek parmak döndürür, iki parmak kaydırır ve yaklaştırır. "Yalnız" düğmesi bir katmanı tek başına gösterir.</p>
+  <p class="hint">Duvar, kapı, kot ve cephe elemanları mimari paftalardan (P703-1, P704-1) alınmıştır. Tesisat, donatı ve saha katmanları ile iki binanın birbirine göre konumu temsilidir.</p>
+  <p class="hint">Tıklanan elemanın kartında modelden ölçülen metraj ve "Yapılacak imalatlar" listesi çıkar. İmalatlar EK-5 keşif kalemleridir, miktarlar keşif metrajından (v2) gelir. Bir mahalin bitiş imalatları için mahal adına tıklayın. Tavanlar içerisi görünsün diye kapalı gelir: "Tavanları göster" ile açın, bir tavana tıklayınca asıl malzemesi (betonarme çatı döşemesi), tavan kodu ve imalatları çıkar.</p>
+</aside>
+<div class="view" id="view"><canvas id="c" width="1580" height="780"></canvas><div id="labels"><span hidden="">Mahal (adsız)</span><span hidden="">Mahal (adsız)</span><span hidden="">Mahal (adsız)</span><span hidden="">Mahal (adsız)</span><span style="left: 896.096px; top: 500.418px;">VESTİYER</span><span hidden="">VESTİYER</span><span style="left: 731.591px; top: 576.194px;">OFİS</span><span style="left: 777.864px; top: 554.808px;">OFİS</span><span hidden="">WC-K</span><span style="left: 1440.19px; top: 77.9079px;" hidden="">TOPLANTI ODASI</span><span hidden="">WC-E + WC-ENG</span><span hidden="">Mahal (adsız)</span><span hidden="">Mahal (adsız)</span><span hidden="">Mahal (adsız)</span><span hidden="">Mahal (adsız)</span><span hidden="">Mahal (adsız)</span><span hidden="">KORİDOR</span><span hidden="">Mahal (adsız)</span><span hidden="">Mahal (adsız)</span><span style="left: 786.28px; top: 524.185px;">SERGİ ALANI + KORİDOR + RÜZGARLIK</span><span hidden="">DEPO + MESCİT + ABDESTHANE</span><span hidden="">DATA ODASI</span><span style="left: 669.846px; top: 555.193px;">ELEKTRİK ODASI</span><span hidden="">DİNLENME ALANI</span><span hidden="">ORTAK OFİS</span><span hidden="">MESCİT + ABDESTHANE</span><span style="left: 756.151px; top: 495.48px;">MEKANİK ODA + KORİDOR</span><span style="left: 818.726px; top: 441.02px;">KONTROL ODASI-2</span><span style="left: 1018.86px; top: 335.074px;" hidden="">KONTROL ODASI-1</span><span style="left: 760.782px; top: 464.407px;">ASTAR TASARIM-ÜRETİM-UYG. İŞL.</span><span hidden="">ELEKTRİK ODASI</span><span style="left: 1293.19px; top: 336.087px;" hidden="">ELEKTRİK ODASI</span><span style="left: 1518.32px; top: 338.132px;" hidden="">MEKANİK ODA</span><span hidden="">RÜZGARLIK</span><span hidden="">Mahal (adsız)</span><span hidden="">LAB. SARF DEP.</span><span style="left: 582.442px; top: 482.214px;">1 LT.YAKIT KARIŞIM OD.</span><span hidden="">1 GALON PATLAYICI KARIŞIM ODASI</span><span hidden="">SARF DEPOSU</span><span hidden="">Mahal (adsız)</span><span style="left: 668.286px; top: 447.172px;">MEKANİK LAB.</span><span style="left: 602.06px; top: 464.773px;">SARF DEPOSU</span><span hidden="">PAT. KARIŞTIRICI VE DOLUM TESİSA…</span><span hidden="">PAT. KARIŞTIRICI VE DOLUM TESİSA…</span><span hidden="">1 GALON YAKIT KARIŞIM ODASI</span><span style="left: 699.012px; top: 421.674px;">FİZİKSEL ANALİZ LAB.</span><span hidden="">KİMYASAL VE YAŞ ANALİZ LAB.</span><span hidden="">5 GALON PATLAYICI DÖKÜM OD.</span><span hidden="">YAKIT KARIŞTIRICI VE DOLUM TESİS…</span><span hidden="">YAKIT KARIŞTIRICI VE DOLUM TESİS…</span><span hidden="">GAZ/SIVI AZOT TÜP OD.</span><span hidden="">Mahal (adsız)</span><span hidden="">İNERT KİMYASAL ŞARTLANDIRMA OD.</span><span style="left: 538.429px; top: 439.891px;">5 GALON YAKIT DÖKÜM OD.</span><span style="left: 629.356px; top: 395.529px;">ELEKTRİK ODASI + DATA ODASI + LA…</span><span hidden="">TERMAL LAB.</span><span hidden="">5 GALON PATLAYICI KARIŞIM ODASI</span><span style="left: 942.147px; top: 366.411px;" hidden="">İNERT KİMYASAL ŞARTLANDIRMA OD.</span><span hidden="">5 GALON YAKIT KARIŞIM OD.</span><span hidden="">SON ÜRÜN BEKLETME</span><span style="left: 595.343px; top: 368.717px;">MEKANİK ODA</span><span hidden="">METAL TOZU ŞARTLANDIRMA OD.</span><span hidden="">METAL TOZU ŞARTLANDIRMA OD.</span><span hidden="">PATLAYICI OLGUNLAŞTIRMA ODASI</span><span hidden="">YAKIT OLGUNLAŞTIRMA ODASI</span><span hidden="">TEKNİK ALAN</span><span hidden="">TEKNİK ALAN</span><span hidden="">ENERJİK DOLGU ŞARTLANDIRMA OD.</span><span hidden="">OKSİTLEYİCİ ŞARTLANDIRMA OD.</span><span hidden="">NUMUNE HAZIRLAMA VE TEMİZLEME OD.</span><span hidden="">NUMUNE HAZIRLAMA VE TEMİZLEME OD.</span><span style="left: 468.7px; top: 374.655px;">OKSİTLEYİCİ ÖĞÜTME OD.</span><span hidden="">TOZ ELEME VE TARTIM OD.</span><span hidden="">PATLAYICI PRESLEME OD.</span><span hidden="">YEDEK OD.</span><span style="left: 547.37px; top: 351.324px;">MANDREL SÖKÜM, KUMLAMA VE TORNAL…</span><span style="left: 649.138px; top: 316.591px;">STOJAN SSB/VESSEL ODASI</span><span hidden="">DARBE, SÜRTÜNME VE GİYOTİN OD.</span><span hidden="">Mahal (adsız)</span><span hidden="">TESİSAT ODASI - DATA OD.</span><span style="left: 1004.62px; top: 381.874px;">TESİSAT ODASI - MEKANİK OD. 2</span><span hidden="">TESİSAT ODASI - PANO OD.</span><span style="left: 1021.72px; top: 361.536px;">TESİSAT ODASI - DATA OD. + KORİD…</span><span hidden="">Mahal (adsız)</span><span hidden="">YARDIMCI EKİPMAN ODASI - 1</span><span hidden="">ENERJİK MALZEME KAPLAMA ODASI + …</span><span style="left: 933.078px; top: 334.987px;">ENERJİK MALZEME KAPLAMA ODASI + …</span><span hidden="">REZERV ODA</span><span hidden="">YARDIMCI ÜNİTE ODASI-1</span><span hidden="">KORİDOR</span><span hidden="">Mahal (adsız)</span><span hidden="">Mahal (adsız)</span><span style="left: 873.862px; top: 304.309px;">KURUTMA FIRINI ODASI-2</span><span hidden="">KURUTMA FIRINI ODASI-1</span><span hidden="">Mahal (adsız)</span></div><div id="views"><button data-v="iso">Genel</button><button data-v="top">Plan</button><button data-v="b0">1108</button><button data-v="b1">1109</button></div><div id="info" hidden=""></div><div id="msg" hidden="">Model yükleniyor…</div></div>
+</div>
+<script src="./vendor/three.min.js"></script>
+<script src="./vendor/OrbitControls.js"></script>
+<script src="./vendor/CopyShader.js"></script>
+<script src="./vendor/GammaCorrectionShader.js"></script>
+<script src="./vendor/FXAAShader.js"></script>
+<script src="./vendor/SSAOShader.js"></script>
+<script src="./vendor/SimplexNoise.js"></script>
+<script src="./vendor/EffectComposer.js"></script>
+<script src="./vendor/RenderPass.js"></script>
+<script src="./vendor/ShaderPass.js"></script>
+<script src="./vendor/SSAOPass.js"></script>
+<script src="./vendor/Sky.js"></script>
+<script>
+const __bundle = new Promise((res) => window.addEventListener('message', (ev) => {
+  if (ev.source === window.parent && ev.data && ev.data.type === 'kars-bundle') res(ev.data.files);
+}));
+const modelFetch = async (p) => {
+  const files = await __bundle;
+  const body = files[p];
+  return body === undefined ? new Response('', { status: 404 }) : new Response(body, { status: 200 });
+};
+(async function(){
+const $=s=>document.querySelector(s), msg=$('#msg');
+let meta,pos,eid;
+try{
+  const [a,b,c]=await Promise.all([modelFetch('model/meta.json'),modelFetch('model/pos.txt'),modelFetch('model/eid.txt')]);
+  if(!a.ok||!b.ok||!c.ok) throw new Error('dosya');
+  meta=await a.json(); const dec=s=>{const r=atob(s.trim()),n=r.length,u=new Uint8Array(n);for(let i=0;i<n;i++)u[i]=r.charCodeAt(i);return u.buffer;};
+  pos=new Float32Array(dec(await b.text())); eid=new Uint16Array(dec(await c.text()));
+}catch(e){ msg.textContent='Model verisi yüklenemedi. Sayfayı yenileyip tekrar deneyin.'; return; }
+if(!window.THREE||!THREE.OrbitControls){ msg.textContent='3B kütüphanesi yüklenemedi. Sayfayı yenileyip tekrar deneyin.'; return; }
+const view=$('#view'), canvas=$('#c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+const scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(40,1,0.5,3000);
+const ctl=new THREE.OrbitControls(cam,canvas); ctl.enableDamping=false; ctl.maxPolarAngle=Math.PI*0.495;
+const hemi=new THREE.HemisphereLight(0xffffff,0x9a9da2,0.62); scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xffffff,0.48); sun.position.set(-60,120,80); scene.add(sun);
+const sun2=new THREE.DirectionalLight(0xffffff,0.14); sun2.position.set(80,60,-90); scene.add(sun2);
+// --- gerçekçi görünüm: güneş gölgesi, gökyüzü ışığı, fiziksel malzeme, yüzey dokusu, ortam gölgelemesi
+const REAL={ok:!!renderer.capabilities.isWebGL2,fast:null,hq:null,ssao:null,fxaa:null,env:null,t:0,pend:false};
+const SUN={az:323,el:50}, sunDir=new THREE.Vector3(), SM=Math.min(4096,renderer.capabilities.maxTextureSize||2048);
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate=false; renderer.localClippingEnabled=true;
+sun.target.position.set(50,0,-42); scene.add(sun.target);
+{ const sc=sun.shadow.camera; sc.left=-88; sc.right=88; sc.top=88; sc.bottom=-88; sc.near=20; sc.far=480; sun.shadow.mapSize.set(SM,SM); sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.06; sc.updateProjectionMatrix(); }
+const FOG=new THREE.Fog(0xd3dde6,380,1700);
+const gd=new THREE.Mesh(new THREE.CircleGeometry(2900,72),new THREE.MeshStandardMaterial({color:new THREE.Color(0.50,0.55,0.42).convertSRGBToLinear(),roughness:1,metalness:0}));
+gd.rotation.x=-Math.PI/2; gd.position.set(50,-3.66,-42); gd.visible=false; scene.add(gd);
+function buildEnv(){ if(!THREE.Sky||!THREE.PMREMGenerator) return;
+  try{ const pm=new THREE.PMREMGenerator(renderer), sk=new THREE.Sky(), U=sk.material.uniforms; sk.scale.setScalar(40);
+    U.turbidity.value=2.2; U.rayleigh.value=0.9; U.mieCoefficient.value=0.003; U.mieDirectionalG.value=0.8; U.sunPosition.value.copy(sunDir); sk.material.fragmentShader=sk.material.fragmentShader.replace('vSunE * 19000.0 * Fex','vSunE * 0.0 * Fex').replace('gl_FragColor = vec4( retColor, 1.0 );','gl_FragColor = vec4( min( retColor, vec3( 1.4 ) ), 1.0 );');
+    const s2=new THREE.Scene(); s2.add(sk); const old=REAL.env; REAL.env=pm.fromScene(s2,0.02).texture; pm.dispose(); if(old) old.dispose(); sk.material.dispose(); sk.geometry.dispose();
+  }catch(e){ REAL.env=null; } }
+function setSun(env){ const a=SUN.az*Math.PI/180,e=SUN.el*Math.PI/180; sunDir.set(Math.sin(a)*Math.cos(e),Math.sin(e),Math.cos(a)*Math.cos(e));
+  sun.position.copy(sun.target.position).addScaledVector(sunDir,250); sun2.userData.fill=[50-Math.sin(a)*200,95,-42-Math.cos(a)*200]; if(st&&st.real) sun2.position.set(...sun2.userData.fill); if(env) buildEnv(); }
+const PBR={conc:[.93,0,'c'],conc_f:[.88,0,'c'],ext:[.92,0,'p'],ext2:[.93,0,'c'],paint:[.82,0,'p'],ceil:[.9,0,'p'],epoxy:[.2,0,'e'],epoxy2:[.22,0,'e'],tile:[.28,0,''],gravel:[1,0,'g'],asphalt:[.92,0,'a'],earth:[1,0,'t'],grass:[1,0,'t'],
+  alu:[.32,.9,''],galv:[.42,.85,'m'],inox:[.22,.95,''],steel:[.5,.75,''],hvac:[.45,.7,''],louver:[.5,.7,''],panel:[.4,.35,''],anth:[.55,.3,''],dark:[.55,.3,''],door_b:[.42,.15,''],door_w:[.45,.1,''],red:[.4,.25,''],yellow:[.5,.05,''],
+  sign:[.5,.1,''],line:[.6,0,''],glass:[.04,0,''],poly:[.12,0,''],tavan1:[.9,0,'p'],tavan0:[.9,0,'c'],tavan2:[.4,.8,'']};
+const NZ={c:[.7,.11,.12,.06,55],p:[.45,.05,.06,.03,70],e:[.35,.06,.1,0,1],g:[1.5,.14,0,.5,38],a:[1.2,.14,.08,.28,60],t:[.08,.3,0,.14,9],m:[3,.07,.18,0,1]};
+const GLN='float h3(vec3 p){p=fract(p*0.3183099+vec3(0.1,0.2,0.3));p*=17.0;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}\nfloat vn(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.0-2.0*f);return mix(mix(mix(h3(i),h3(i+vec3(1.0,0.0,0.0)),f.x),mix(h3(i+vec3(0.0,1.0,0.0)),h3(i+vec3(1.0,1.0,0.0)),f.x),f.y),mix(mix(h3(i+vec3(0.0,0.0,1.0)),h3(i+vec3(1.0,0.0,1.0)),f.x),mix(h3(i+vec3(0.0,1.0,1.0)),h3(i+vec3(1.0,1.0,1.0)),f.x),f.y),f.z);}\nfloat fbm(vec3 p){return 0.5*vn(p)+0.3*vn(p*2.7+3.1)+0.2*vn(p*7.3+1.7);}\n';
+function stdMat(mat,glassy){ const p=PBR[mat]||[.8,0,''], g=v=>v.toFixed(4);
+  const m=new THREE.MeshStandardMaterial({side:THREE.DoubleSide,roughness:p[0],metalness:p[1],transparent:glassy,opacity:glassy?0.4:1,envMapIntensity:p[1]>0.5?0.4:(p[0]<0.35?0.1:0.04)});
+  if(mat==='light'||mat==='lamp'||mat==='screen'||mat==='exit'){ m.emissive=new THREE.Color(...meta.mats[mat]).convertSRGBToLinear(); m.emissiveIntensity=1.15; }
+  const z=NZ[p[2]];
+  if(z){ m.onBeforeCompile=sh=>{
+      sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vWp;').replace('#include <begin_vertex>','#include <begin_vertex>\nvWp=(modelMatrix*vec4(transformed,1.0)).xyz;');
+      sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vWp;\n'+GLN)
+        .replace('#include <color_fragment>','#include <color_fragment>\nfloat nA=fbm(vWp*'+g(z[0])+');float nD=clamp(1.0-length(vWp-cameraPosition)/50.0,0.0,1.0);float nB=(h3(floor(vWp*'+g(z[4])+'))-0.5)*nD;diffuseColor.rgb*=clamp(1.0+'+g(z[1])+'*(nA-0.5)*2.0+'+g(z[3])+'*nB,0.35,1.5);')
+        .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor+'+g(z[2])+'*(nA-0.5)*2.0,0.05,1.0);'); };
+    m.customProgramCacheKey=()=>'nz'+p[2]; }
+  return m; }
+function buildFx(){ if(!(REAL.ok&&THREE.EffectComposer&&THREE.RenderPass&&THREE.ShaderPass&&THREE.GammaCorrectionShader&&THREE.CopyShader)) return;
+  try{ const w=view.clientWidth||2,h=view.clientHeight||2,pr=renderer.getPixelRatio();
+    const rt=THREE.WebGLMultisampleRenderTarget?new THREE.WebGLMultisampleRenderTarget(w*pr,h*pr,{format:THREE.RGBAFormat}):undefined;
+    const fast=new THREE.EffectComposer(renderer,rt); fast.addPass(new THREE.RenderPass(scene,cam)); fast.addPass(new THREE.ShaderPass(THREE.GammaCorrectionShader)); REAL.fast=fast; REAL.ms=!!rt;
+    if(THREE.SSAOPass&&THREE.SimplexNoise&&THREE.SSAOShader){ const hq=new THREE.EffectComposer(renderer); REAL.hp=Math.min(2,Math.max(pr,1.5)); hq.setPixelRatio(REAL.hp); const ao=new THREE.SSAOPass(scene,cam,w*REAL.hp,h*REAL.hp);
+      ao.kernelRadius=0.55; ao.normalMaterial.side=THREE.DoubleSide; ao.normalRenderTarget.depthTexture.type=THREE.UnsignedIntType;
+      hq.addPass(ao); hq.addPass(new THREE.ShaderPass(THREE.GammaCorrectionShader));
+      if(THREE.FXAAShader){ REAL.fxaa=new THREE.ShaderPass(THREE.FXAAShader); hq.addPass(REAL.fxaa); }
+      REAL.hq=hq; REAL.ssao=ao; }
+  }catch(e){ console.warn('fx',e); REAL.hq=REAL.ssao=null; } }
+function frame(hqf){ if(!st.real||!REAL.fast){ renderer.render(scene,cam); return; }
+  if(hqf&&REAL.hq){ const a=REAL.ssao,u=a.ssaoMaterial.uniforms,k=1/(cam.far-cam.near); u.cameraNear.value=cam.near; u.cameraFar.value=cam.far;
+    u.cameraProjectionMatrix.value.copy(cam.projectionMatrix); u.cameraInverseProjectionMatrix.value.copy(cam.projectionMatrixInverse); a.minDistance=0.015*k; a.maxDistance=1.5*k; REAL.hq.render(); }
+  else REAL.fast.render(); }
+const plane=new THREE.Plane(new THREE.Vector3(0,-1,0),4.2);
+const L=meta.layers, ROOF=['cati_doseme','cati_kaplama','parapet'], STRUCT=['temel','duvar_dis','duvar_ic','doseme','cati_doseme','cati_kaplama','parapet','saha_beton','saha_zemin'], TI=meta.layers.findIndex(l=>l.id==='tavan');
+const st={lay:L.map(l=>l.id!=='mahal'&&l.id!=='tavan'),bld:[true,true,true],roof:true,xray:false,labels:true,byLayer:false,cut:'',real:true};
+const meshes=[];
+for(const ch of meta.chunks){
+  const [b,l,mat,start,n]=ch;
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(pos.subarray(start*12,(start+n)*12),3));
+  const idx=new Uint32Array(n*6);
+  for(let i=0;i<n;i++){const o=i*4,k=i*6;idx[k]=o;idx[k+1]=o+1;idx[k+2]=o+2;idx[k+3]=o;idx[k+4]=o+2;idx[k+5]=o+3;}
+  g.setIndex(new THREE.BufferAttribute(idx,1)); g.computeVertexNormals();
+  const glassy=(mat==='poly'||mat==='glass');
+  const m=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,transparent:glassy,opacity:glassy?0.45:1});
+  if(mat==='light'||mat==='lamp'||mat==='screen'||mat==='exit'){m.emissive=new THREE.Color(...meta.mats[mat]).multiplyScalar(0.55);}
+  const mesh=new THREE.Mesh(g,m); mesh.userData={b,l,mat,start,n,glassy,mL:m,mS:stdMat(mat,glassy)}; meshes.push(mesh); scene.add(mesh);
+}
+const hl=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial({color:0xffb000,side:THREE.DoubleSide,transparent:true,opacity:0.75,depthTest:false}));
+hl.renderOrder=5; hl.visible=false; hl.material.toneMapped=false; hl.material.fog=false; scene.add(hl);
+let need=true; const draw=()=>{need=true;}; const EXPO=0.7, HEMI=0.36, SUNI=1.8, FILL=0.16, NOCLIP=[];
+function layerOn(i){ return st.lay[i] && !(st.roof && ROOF.includes(L[i].id)); }
+function apply(){ const R=st.real;
+  renderer.toneMapping=R?THREE.ACESFilmicToneMapping:THREE.NoToneMapping; renderer.toneMappingExposure=R?EXPO:1;
+  renderer.outputEncoding=(R&&!REAL.fast)?THREE.sRGBEncoding:THREE.LinearEncoding;
+  scene.environment=R?REAL.env:null; scene.background=R?REAL.env:null; scene.fog=R?FOG:null; gd.visible=R; gd.material.needsUpdate=true;
+  renderer.shadowMap.needsUpdate=true; hemi.intensity=R?HEMI:0.62; hemi.color.setHex(R?0xdfe9ff:0xffffff); hemi.groundColor.setHex(R?0xb9ad9a:0x9a9da2); sun.intensity=R?SUNI:0.48; sun2.intensity=R?FILL:0.14; sun2.color.setHex(R?0xfff1dc:0xffffff); if(R&&sun2.userData.fill) sun2.position.set(...sun2.userData.fill); else sun2.position.set(80,60,-90); sun.castShadow=R; $('#sunBar').hidden=!R;
+  for(const m of meshes){const u=m.userData, lid=L[u.l].id;
+    m.visible=layerOn(u.l)&&st.bld[u.b]; m.material=R?u.mS:u.mL;
+    const c=st.byLayer?L[u.l].color:meta.mats[u.mat]||[.7,.7,.7];
+    m.material.color.setRGB(c[0],c[1],c[2]); if(R) m.material.color.convertSRGBToLinear();
+    const x=st.xray&&STRUCT.includes(lid);
+    u.mS.clippingPlanes=st.cut?[plane]:NOCLIP; u.mS.clipShadows=true; m.castShadow=R&&!u.glassy&&!x&&lid!=='mahal'&&lid.slice(0,3)!=='rez'; m.receiveShadow=R;
+    m.material.transparent=u.glassy||x||lid==='mahal'||lid==='tavan'; m.material.opacity=x?0.16:(u.glassy?0.45:(lid==='mahal'?0.8:(lid==='tavan'?0.88:1))); m.material.depthWrite=!x; m.material.needsUpdate=true;
+  }
+  renderer.clippingPlanes=st.cut?[plane]:[];
+  document.querySelectorAll('#layers input').forEach(i=>{i.checked=st.lay[+i.dataset.i];});
+  document.querySelectorAll('#blds button').forEach(b=>{const on=st.bld[+b.dataset.i];b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);});
+  for(const [id,k] of [['cRoof','roof'],['cXray','xray'],['cLab','labels'],['cReal','real']]){const e=$('#'+id);e.classList.toggle('on',st[k]);e.setAttribute('aria-pressed',st[k]);}
+  { const e=$('#cCeil'); e.classList.toggle('on',st.lay[TI]); e.setAttribute('aria-pressed',st.lay[TI]); }
+  $('#cMat').classList.toggle('on',!st.byLayer); $('#cLay').classList.toggle('on',st.byLayer);
+  labels(); draw();
+}
+// panel
+const groups=[...new Set(L.map(l=>l.group))], box=$('#layers');
+for(const gname of groups){
+  const h=document.createElement('h2'); h.style.marginTop='10px'; h.style.fontSize='14px'; h.textContent=gname; box.appendChild(h);
+  L.forEach((l,i)=>{ if(l.group!==gname) return;
+    const r=document.createElement('div'); r.className='row';
+    r.innerHTML=`<input type="checkbox" id="ly${i}" data-i="${i}"><span class="sw" style="background:rgb(${l.color.map(v=>Math.round(v*255)).join(',')})"></span><label for="ly${i}">${l.name}</label><span class="n">${l.n}</span><button class="solo" data-i="${i}" aria-label="Yalnız ${l.name}">Yalnız</button>`;
+    box.appendChild(r); });
+}
+box.addEventListener('change',e=>{const i=e.target.dataset.i; if(i===undefined) return; st.lay[+i]=e.target.checked; if(e.target.checked&&ROOF.includes(L[+i].id)) st.roof=false; apply();});
+box.addEventListener('click',e=>{ if(!e.target.classList.contains('solo')) return; const i=+e.target.dataset.i; st.lay=st.lay.map((v,k)=>k===i); if(ROOF.includes(L[i].id)) st.roof=false; apply();});
+$('#all').onclick=()=>{st.lay=st.lay.map(()=>true);apply();}; $('#none').onclick=()=>{st.lay=st.lay.map(()=>false);apply();};
+meta.blds.forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;b.dataset.i=i;b.onclick=()=>{st.bld[i]=!st.bld[i];apply();};$('#blds').appendChild(b);});
+$('#cRoof').onclick=()=>{st.roof=!st.roof;apply();}; $('#cCeil').onclick=()=>{st.lay[TI]=!st.lay[TI];apply();}; $('#cXray').onclick=()=>{st.xray=!st.xray;apply();}; $('#cLab').onclick=()=>{st.labels=!st.labels;apply();}; $('#cReal').onclick=()=>{st.real=!st.real;apply();};
+$('#sunAz').oninput=e=>{SUN.az=+e.target.value;setSun(false);renderer.shadowMap.needsUpdate=true;draw();}; $('#sunAz').onchange=e=>{SUN.az=+e.target.value;setSun(true);apply();};
+$('#cMat').onclick=()=>{st.byLayer=false;apply();}; $('#cLay').onclick=()=>{st.byLayer=true;apply();};
+// kesit
+const CUT={h:[-3,11,4.2,'m kot'],x:[-6,104,12,'m'],y:[-5,90,48,'m']}, cutEl=$('#cut'), cutv=$('#cutv');
+function setCut(){ const m=st.cut; cutEl.disabled=!m; if(!m){cutv.textContent='';apply();return;}
+  const [a,b,,u]=CUT[m], v=a+(b-a)*cutEl.value/100;
+  if(m==='h'){plane.normal.set(0,-1,0);plane.constant=v;} else if(m==='x'){plane.normal.set(1,0,0);plane.constant=-v;} else {plane.normal.set(0,0,-1);plane.constant=-v;}
+  cutv.textContent=(m==='h'&&v>=0?'+':'')+v.toFixed(1).replace('.',','); cutv.title=u; apply(); }
+$('#cutMode').onchange=e=>{st.cut=e.target.value; if(st.cut){const [a,b,d]=CUT[st.cut]; cutEl.value=Math.round((d-a)/(b-a)*100);} setCut();};
+cutEl.oninput=setCut;
+// mahal adları
+const lab=$('#labels'), spans=meta.rooms.map(r=>{const s=document.createElement('span');s.textContent=r[1].length>34?r[1].slice(0,32)+'…':r[1];lab.appendChild(s);return s;});
+const v3=new THREE.Vector3();
+function labels(){ const w=view.clientWidth,h=view.clientHeight; cam.updateMatrixWorld(); const cand=[];
+  meta.rooms.forEach((r,i)=>{ const s=spans[i]; s.hidden=true; if(!st.labels||!st.bld[r[6]]||r[1].startsWith('Mahal (')) return;
+    v3.set(r[2],1.2,-r[3]); if(st.cut&&plane.distanceToPoint(v3)<0) return;
+    const d=cam.position.distanceTo(v3); v3.project(cam);
+    if(!(v3.z<1&&Math.abs(v3.x)<1&&Math.abs(v3.y)<1)||Math.sqrt(r[4])/d*h*1.4<22) return;
+    cand.push([r[4],i,(v3.x+1)/2*w,(1-v3.y)/2*h,Math.min(190,s.textContent.length*6.4+12)]); });
+  cand.sort((a,b)=>b[0]-a[0]); const put=[];
+  for(const [,i,x,y,tw] of cand){ if(put.some(p=>Math.abs(p[0]-x)<(p[2]+tw)/2+3&&Math.abs(p[1]-y)<17)) continue;
+    put.push([x,y,tw]); const s=spans[i]; s.style.left=x+'px'; s.style.top=y+'px'; s.hidden=false; } }
+// seçim
+const ray=new THREE.Raycaster(), info=$('#info'); let down=null;
+canvas.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY];});
+canvas.addEventListener('pointerup',e=>{ if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5) return; const r=canvas.getBoundingClientRect();
+  ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:-(e.clientY-r.top)/r.height*2+1},cam);
+  const hits=ray.intersectObjects(meshes.filter(m=>m.visible),false).filter(h=>!st.cut||plane.distanceToPoint(h.point)>=0);
+  if(!hits.length){hl.visible=false;info.hidden=true;draw();return;}
+  const h=hits[0], q=h.object.userData.start+Math.floor(h.faceIndex/2); select(eid[q]); });
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const nf=(v,d)=>v.toLocaleString('tr-TR',{minimumFractionDigits:d,maximumFractionDigits:d});
+const qf=(v,u)=>nf(v,u==='adet'||u==='set'?(Number.isInteger(v)?0:1):(u==='ton'?3:2))+' '+u;
+let imOpen=false;
+const RZL=new Set(['rez_kotlu','rez_kotsuz','rx_cerceve','rx_conta']);
+function select(id){ const el=meta.elems[id];
+  const arr=[]; for(let i=0;i<eid.length;i++) if(eid[i]===id){ const o=i*12; for(const k of [0,1,2,0,2,3]) arr.push(pos[o+k*3],pos[o+k*3+1],pos[o+k*3+2]); }
+  hl.geometry.dispose(); hl.geometry=new THREE.BufferGeometry(); hl.geometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(arr),3)); hl.visible=true;
+  const bb=el[4], f=v=>nf(v,2), ly=L[el[1]], room=ly.id==='mahal', rz=RZL.has(ly.id);
+  let rows=`<dt>Katman</dt><dd>${esc(ly.name)}</dd><dt>Grup</dt><dd>${esc(ly.group)}</dd><dt>Yer</dt><dd>${meta.blds[el[2]]}${el[3]&&!room?' · '+esc(el[3]):''}</dd>`;
+  if(!room){ if(ly.id!=='rez_kotsuz') rows+=`<dt>Boyut</dt><dd>${f(bb[3]-bb[0])} × ${f(bb[4]-bb[1])} × ${f(bb[5]-bb[2])} m</dd><dt>Kot</dt><dd>${f(bb[2])} / ${f(bb[5])}</dd>`; if(ly.mat) rows+=`<dt>Malzeme</dt><dd>${esc(ly.mat)}</dd>`; }
+  const mt=(el[6]||[]).map(r=>`<dt>${esc(r[0])}</dt><dd>${esc(r[1])}</dd>`).join('');
+  const list=[]; let pay=false;
+  if(el[7]>=0) for(const [bi,drv,den] of meta.ig[el[7]]){ const ok=drv&&el[8][drv]!=null; if(ok) pay=true; list.push([bi,ok?meta.boq[bi][6]*el[8][drv]/den:null,'≈']); }
+  if(el[9]) for(const [bi,qq,fl] of el[9]) list.push([bi,qq,fl||(ly.id==='kapi'?'':'≈')]);
+  const who=room?'bu mahal':(ly.id==='kapi'?'bu kapı':(ly.id==='tavan'?'bu tavanın payı':'bu elemanın payı'));
+  let body='', last='';
+  for(const [bi,qq,fl] of list){ const b=meta.boq[bi], sec=b[1]+' · '+b[2];
+    if(sec!==last){ body+=`<p class="sec">${esc(sec)}</p>`; last=sec; }
+    body+=`<div class="it"><div class="pz"><span>${esc(b[3])}</span>${b[8]?`<span>metraj güveni: ${esc(b[8])}</span>`:''}</div><div class="tn" title="Tam açıklama için tıklayın">${esc(b[4])}</div>${b[5]?`<div class="ak">${esc(b[5])}</div>`:''}<div class="q">${qq!=null?`<span><b>${fl} ${qf(qq,b[7])}</b> ${who}</span>`:''}<span>Bina toplamı ${qf(b[6],b[7])}</span></div></div>`; }
+  let hint='';
+  if(room) hint='Kalemler mahal etiketindeki bitiş kodlarından gelir. Miktarlar mahal alanı, çevresi ve net yüksekliğinden hesaplanır, kapı boşlukları düşülmemiştir. ≤ işareti üst sınırdır: betonarme ve gazbeton yüzey ayrımı mahal bazında yapılamadı.';
+  else if(ly.id==='tavan'&&list.length) hint='Tavan, betonarme çatı döşemesinin alt yüzüdür. Liste üç bölümdür: taşıyıcı döşeme (kaba işler), tavan yüzeyinin hazırlığı ve boyası, döşemenin üstündeki teras çatı katmanları. Paylar keşif miktarının tavan alanıyla orantılı kısmıdır. Hazırlık ve boya kalemlerinde miktar tavan alanıdır, bina toplamı betonarme duvar yüzeylerini de içerir.';
+  else if(ly.id==='kapi'&&list.length) hint='Kalem kapı listesindeki kapı numarasına göre eşleşti.';
+  else if(pay) hint='Miktarlar EK-5 keşif metrajından (v2) gelir. Pay, keşif miktarının bu elemana model ölçüsüyle orantılı düşen kısmıdır, yaklaşık değerdir. Paysız kalemlerde yalnız bina toplamı verilir.'+(ly.id==='doseme'?' Kaplama kalemlerinin mahal bazındaki miktarı için mahal adına tıklayın.':'');
+  else if(list.length) hint='Bu katman modelde temsilidir. Liste, binanın bu gruptaki keşif kalemlerini ve bina toplamlarını gösterir, eleman payı hesaplanmaz.';
+  const im=(list.length||el[10])?`<details${imOpen?' open':''}><summary><span class="t">Yapılacak imalatlar</span><span class="n">${list.length} kalem</span></summary>${hint?`<p class="note">${hint}</p>`:''}${el[10]?`<p class="note">${esc(el[10])}</p>`:''}${body}</details>`:'';
+  info.innerHTML=`<button class="x" aria-label="Kapat">×</button><h3>${esc(el[0])}</h3><dl>${rows}</dl>${mt?`<h4>${rz?'Rezervasyon bilgisi':'Metraj'}</h4><dl>${mt}</dl>`:''}${rz?(el[10]?`<p class="note warn"><b>Uyarı:</b> ${esc(el[10])}</p>`:'')+`<p class="note">İhale çizimlerinden üretilmiştir. Onaylı uygulama paftasıyla teyit edilmeden kalıp kapatılmamalıdır.</p>`:im}`; info.hidden=false; info.scrollTop=0;
+  const d=info.querySelector('details'); if(d) d.addEventListener('toggle',()=>{imOpen=d.open;});
+  draw(); }
+info.addEventListener('click',e=>{ if(e.target.closest('.x')){info.hidden=true;hl.visible=false;draw();} const tn=e.target.closest('.tn'); if(tn) tn.classList.toggle('open'); });
+spans.forEach((s,i)=>s.addEventListener('click',()=>select(meta.rooms[i][0]+(st.lay[TI]?1:0))));  // tavan açıksa mahalin tavanı (mahalden hemen sonraki eleman)
+$('#find').addEventListener('submit',ev=>{ ev.preventDefault(); const q=$('#findQ').value.trim().toUpperCase(); if(!q) return;
+  const i=meta.elems.findIndex(e=>RZL.has(L[e[1]].id)&&e[0].toUpperCase().startsWith(q+' '))>=0?meta.elems.findIndex(e=>RZL.has(L[e[1]].id)&&e[0].toUpperCase().startsWith(q+' ')):meta.elems.findIndex(e=>RZL.has(L[e[1]].id)&&e[0].toUpperCase().includes(q));
+  if(i<0){ $('#findMsg').textContent='"'+q+'" numaralı kayıt bulunamadı.'; return; }
+  const e=meta.elems[i], bb=e[4], cx=(bb[0]+bb[3])/2, cy=(bb[1]+bb[4])/2, cz=(bb[2]+bb[5])/2;
+  st.lay[e[1]]=true; st.bld[e[2]]=true; st.xray=true; st.roof=true; apply();
+  cam.position.set(cx-9,cz+10,-cy+11); ctl.target.set(cx,cz,-cy); ctl.update(); select(i); $('#findMsg').textContent=e[0]+' gösteriliyor.'; });
+// görünümler
+function go(p,t){cam.position.set(...p);ctl.target.set(...t);ctl.update();labels();draw();}
+const V={iso:[[-55,95,95],[48,0,-42]],top:[[50,230,-41.9],[50,0,-42]],b0:[[-28,62,35],[22,2,-44]],b1:[[52,58,22],[88,2,-40]]};
+document.querySelectorAll('#views button').forEach(b=>b.onclick=()=>go(...V[b.dataset.v]));
+function bgc(){ const c=getComputedStyle(document.documentElement).getPropertyValue('--scene').trim()||'#dfe5ea'; renderer.setClearColor(new THREE.Color(c)); draw(); }
+function size(){ const w=view.clientWidth,h=view.clientHeight; if(!w||!h) return; renderer.setSize(w,h,false); { const pr=renderer.getPixelRatio(); if(REAL.fast) REAL.fast.setSize(REAL.ms?w*pr:w,REAL.ms?h*pr:h); if(REAL.hq){ REAL.hq.setSize(w,h); if(REAL.fxaa) REAL.fxaa.material.uniforms.resolution.value.set(1/(w*REAL.hp),1/(h*REAL.hp)); } } cam.aspect=w/h; cam.updateProjectionMatrix(); labels(); draw(); }
+new ResizeObserver(size).observe(view);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',bgc);
+new MutationObserver(bgc).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+ctl.addEventListener('change',()=>{ const nn=Math.max(0.3,Math.min(6,cam.position.distanceTo(ctl.target)*0.03)); if(Math.abs(nn-cam.near)>0.02*cam.near){cam.near=nn;cam.updateProjectionMatrix();} labels();draw();});
+setSun(true); buildFx(); msg.hidden=true; bgc(); size(); go(...V.iso); apply(); if(location.search.indexOf('dbg')>=0) window.__akm={go,st,apply,cam,ctl,REAL,scene,sun,hemi,renderer,draw,meshes};
+(function loop(){ const now=performance.now(); if(need){ need=false; REAL.t=now; REAL.pend=true; frame(false); } else if(REAL.pend&&now-REAL.t>170){ REAL.pend=false; frame(true); } requestAnimationFrame(loop); })();
+})();
+</script>
+</body></html>
