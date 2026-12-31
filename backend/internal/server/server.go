@@ -32,6 +32,7 @@ import (
 	"github.com/ipks/ipks/backend/internal/endirekt"
 	"github.com/ipks/ipks/backend/internal/httpx"
 	"github.com/ipks/ipks/backend/internal/idarihakedis"
+	"github.com/ipks/ipks/backend/internal/guarantees"
 	"github.com/ipks/ipks/backend/internal/insurance"
 	"github.com/ipks/ipks/backend/internal/machines"
 	"github.com/ipks/ipks/backend/internal/manhour"
@@ -153,6 +154,9 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 
 	// --- Sigorta ve Poliçeler ---
 	insuranceH := insurance.NewHandler(pool)
+
+	// --- Teminat Mektupları ---
+	guaranteeH := guarantees.NewHandler(pool)
 
 	// --- Faz 19: Proje Keşfi ---
 	surveyH := survey.NewHandler(pool, recorder, eval)
@@ -696,6 +700,15 @@ func New(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler 
 			pr.With(mw.RequirePermission("projects.edit")).Post("/projects/{projectID}/insurance-policies", insuranceH.Create)
 			pr.With(mw.RequirePermission("projects.edit")).Patch("/projects/{projectID}/insurance-policies/{id}", insuranceH.Update)
 			pr.With(mw.RequirePermission("projects.edit")).Delete("/projects/{projectID}/insurance-policies/{id}", insuranceH.Delete)
+		})
+
+		// ---- Teminat Mektupları ----
+		api.Group(func(pr chi.Router) {
+			pr.Use(mw.Authenticate)
+			pr.With(mw.RequirePermission("projects.view")).Get("/projects/{projectID}/guarantee-letters", guaranteeH.List)
+			pr.With(mw.RequirePermission("projects.edit")).Post("/projects/{projectID}/guarantee-letters", guaranteeH.Create)
+			pr.With(mw.RequirePermission("projects.edit")).Patch("/projects/{projectID}/guarantee-letters/{id}", guaranteeH.Update)
+			pr.With(mw.RequirePermission("projects.edit")).Delete("/projects/{projectID}/guarantee-letters/{id}", guaranteeH.Delete)
 		})
 
 		// ---- Faz 19: Proje Keşfi ----
